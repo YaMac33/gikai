@@ -110,7 +110,6 @@ body.drag{outline:4px dashed var(--accent);outline-offset:-8px}
 <header>
   <h1>議会データ管理</h1>
   <span id="status"></span>
-  <button id="btnNew">新規作成</button>
   <button id="btnLoad" class="primary">JSONを読み込む</button>
   <button id="btnFolder">フォルダを読み込む</button>
   <button id="btnSave" class="primary">JSONを保存</button>
@@ -1331,9 +1330,9 @@ function openAppoint(sid, committeeName = '') {
 }
 
 /* ================= 帳票 ================= */
-const REPORT_TYPES = ['議事日程表','日程表','議運案件一覧','議案付託表','請願（陳情）文書表','特別委員指名表','一般質問通告一覧表','議決結果一覧','議決集計表','付託集計表'];
-const WIDE_REPORTS = ['請願（陳情）文書表','議決集計表','付託集計表'];
-const reportState = {種類:'議決結果一覧', 深さ:'3', 向き:'portrait', 付託せず:false, 集計範囲:'定例会'};
+const REPORT_TYPES = ['議事日程表','日程表','議運案件一覧','議案付託表','請願（陳情）文書表','特別委員指名表','一般質問通告一覧表','議決結果一覧','議決集計表','付託集計表','時間集計表'];
+const WIDE_REPORTS = ['請願（陳情）文書表','議決集計表','付託集計表','時間集計表'];
+const reportState = {種類:'議決結果一覧', 深さ:'3', 向き:'portrait', 付託せず:false, 集計範囲:'定例会', 年度:''};
 /** 公式様式の見出し「（令和８年〇〇市議会第４回定例会）」 */
 const formSub = s => `（${zen(eraLong(s.年))}年${db.設定.議会名}第${zen(s.回)}回${s.区分}会）`;
 const monthDay = iso => iso ? `${+iso.slice(5, 7)}月${+iso.slice(8)}日` : '';
@@ -1525,6 +1524,27 @@ const REPORTS = {
     const era = s.年, title = yearly ? `${eraG(s.年度)}${eraNum(s.年度)}年度` : `${eraG(era)}${eraNum(era)}年第${s.回}回${s.区分}会`;
     return {sub:'', title, warnings, sections:[{head:tallyHead('議決の態様'), widths:TALLY_WIDTHS, rows, cls:'tally'}]};
   },
+  時間集計表(sid) {
+    const years = uniq(db.会議.map(m => fiscalOf(m.開催日)).filter(Boolean));
+    const year = years.includes(reportState.年度) ? reportState.年度 : years.includes(sessionOf(sid)?.年度) ? sessionOf(sid).年度 : years.sort((a, b) => eraAD(b) - eraAD(a))[0];
+    if (!year) return {sub:'', title:'時間集計表', warnings:['会議がありません。日程から会議を作るか、会議集計に入力してください。'], sections:[]};
+    const list = db.会議.filter(m => fiscalOf(m.開催日) === year);
+    // 列: 会期内は「2定」「1臨」など開催日の古い順、閉会中・会期外は最後に「－」
+    const colOf = m => m.会期 === '内' && m.回 && m.回 !== '-' ? `${m.回}${m.定臨 === '臨' ? '臨' : '定'}` : '－';
+    const first = new Map();
+    for (const m of list) { const c = colOf(m); if (!first.has(c) || m.開催日 < first.get(c)) first.set(c, m.開催日); }
+    const cols = [...first.keys()].filter(c => c !== '－').sort((a, b) => first.get(a).localeCompare(first.get(b)));
+    cols.push('－');
+    const names = uniq([...db.選択肢.会議名称, ...list.map(m => m.名称)]);
+    const cell = items => items.length ? [`${items.length}回`, fmtMin(items.reduce((t, m) => t + (meetingMinutes(m) || 0), 0))] : ['', ''];
+    const line = (label, items) => [label, ...cell(items), ...cols.flatMap(c => cell(items.filter(m => colOf(m) === c)))];
+    const rows = [...names.map(n => line(n, list.filter(m => m.名称 === n))), line('計', list)];
+    const rest = 65 / cols.length;
+    const noTime = list.filter(m => meetingMinutes(m) == null).length;
+    return {sub:'', title:'時間集計表', warnings:noTime ? [`時間が未入力の会議が ${noTime}件あります（回数は数え、時間は0分として足しています）。`] : [], sections:[{
+      head:[[`${eraLong(year)}年度`, '開催回数計', '開催時間計', ...cols.map(c => ({v:c, cs:2}))]],
+      widths:[22, 6, 7, ...cols.flatMap(() => [rest * 0.4, rest * 0.6])], rows, cls:'tally'}]};
+  },
   付託集計表(sid) {
     const s = sessionOf(sid);
     const bills = db.議案.filter(b => b.定例会ID === sid && tallyColumn(b) >= 0);
@@ -1633,6 +1653,7 @@ function renderReports() {
       select('向き', [['portrait','A4縦'], ['landscape','A4横']]),
       official && !type.endsWith('集計表') && h('label', {}, '議会名 ', h('input', {type:'text', value:db.設定.議会名, placeholder:'〇〇市議会',
         onchange:e => { db.設定.議会名 = e.target.value.trim(); markDirty(); renderReports(); }})),
+      type === '時間集計表' && select('年度', [['', '定例会に合わせる'], ...uniq(db.会議.map(m => fiscalOf(m.開催日)).filter(Boolean)).sort((a, b) => eraAD(b) - eraAD(a)).map(y => [y, `${eraLong(y)}年度`])]),
       type === '議決集計表' && select('集計範囲', [['定例会','定例会ごと'], ['年度','年度']]),
       type === '一般質問通告一覧表' && select('深さ', [['3','内容（①）まで'], ['2','小項目まで'], ['1','大項目のみ']]),
       type === '議案付託表' && h('label', {}, none, ' 付託しない議案も載せる'),
@@ -2202,10 +2223,6 @@ document.getElementById('btnHelp').onclick = () => {
   if (helpWindow && !helpWindow.closed) helpWindow.close();
   helpWindow = window.open('説明書.html');
   if (!helpWindow) alert('説明書を開けませんでした。index.html と同じフォルダの 説明書.html を直接開いてください。');
-};
-document.getElementById('btnNew').onclick = () => {
-  if (dirty && !confirm('未保存の変更があります。破棄して新規作成しますか？')) return;
-  db = emptyDb(); fileName = ''; dirty = false; current = ''; render();
 };
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
