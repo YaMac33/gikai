@@ -1338,7 +1338,11 @@ function loadData(text) {
     delete r.開催時間; delete r.時間分;
   });
   base.議員.forEach(r => { r.議員名 ??= ''; r.議会運営委員会 ||= []; r.id ||= uid('m'); });
-  base.一般質問.forEach(r => { r.議員名 ??= ''; r.大項目 ||= []; r.id ||= uid('q'); });
+  base.定例会.forEach(r => { r.回 = Number(r.回); r.id ||= sessionId(r); });
+  base.一般質問.forEach(r => {
+    r.議員名 ??= ''; r.id ||= uid('q');
+    r.大項目 = (r.大項目 || []).map(a => ({通告内容:a.通告内容 ?? '', 小項目:(a.小項目 || []).map(b => ({通告内容:b.通告内容 ?? '', 内容:b.内容 || []}))}));
+  });
   return base;
 }
 async function openFile(file) {

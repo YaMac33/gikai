@@ -18,6 +18,7 @@
 | `index.html` | アプリ本体（これだけで動く） |
 | `docs/spec.md` | 仕様書・JSON形式・要確認事項 |
 | `sample/sample.json` | サンプルデータ |
+| `docs/prompt.md` | 資料からJSONを作らせるAI向けプロンプト |
 
 ## 注意
 
