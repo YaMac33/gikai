@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>説明書 - 議会データ管理</title>
+<style>
+:root{--bg:#f4f5f7;--panel:#fff;--line:#d5d9e0;--text:#1c2430;--sub:#5d6778;--accent:#1f5fa8;--accent-bg:#e8f0fa;--warn:#8a5a00;--warn-bg:#fff6e0}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.8 "Yu Gothic UI","Meiryo","Hiragino Sans",sans-serif}
+header{position:sticky;top:0;z-index:2;display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0 auto 0 0}
+button{font:inherit;cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;padding:4px 14px}
+.layout{display:grid;grid-template-columns:200px minmax(0,780px);gap:20px;justify-content:center;padding:16px}
+nav{position:sticky;top:72px;align-self:start;max-height:calc(100vh - 90px);overflow:auto}
+nav a{display:block;padding:3px 10px;color:var(--text);text-decoration:none;border-left:3px solid var(--line)}
+nav a:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-bg)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 20px 18px;margin-bottom:14px}
+h2{font-size:17px;margin:0 0 8px;color:var(--accent);border-bottom:2px solid var(--accent-bg);padding-bottom:4px}
+h3{font-size:15px;margin:16px 0 4px}
+p{margin:6px 0}
+ul,ol{margin:6px 0;padding-left:22px}
+table{border-collapse:collapse;width:100%;margin:8px 0;font-size:14px;line-height:1.6}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
+th{background:#eef1f5;white-space:nowrap}
+kbd{font:inherit;font-size:13px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;background:#fafbfc;white-space:nowrap}
+code{background:#eef1f5;border-radius:4px;padding:0 4px;overflow-wrap:anywhere}
+.warn{background:var(--warn-bg);border-left:4px solid var(--warn);border-radius:4px;padding:8px 12px;margin:10px 0}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}
+.flow span{background:var(--accent-bg);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+pre{background:#f7f8fa;border:1px solid var(--line);border-radius:6px;padding:10px;overflow:auto;line-height:1.6;font-size:13px}
+.cols{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
+@media (max-width:720px){.layout{display:block;padding:10px}nav{position:static;max-height:none;margin-bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px}}
+@media print{header,nav{display:none}.layout{display:block;padding:0}body{background:#fff;font-size:10.5pt}section{border:none;padding:0 0 8px}h2,h3{break-after:avoid}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+  <h1>議会データ管理　説明書</h1>
+  <button id="back">アプリを開く</button>
+</header>
+<div class="layout">
+<nav>
+  <a href="#start">はじめに</a>
+  <a href="#try">まず試す</a>
+  <a href="#load">読み込みと保存</a>
+  <a href="#common">画面の共通操作</a>
+  <a href="#session">定例会</a>
+  <a href="#schedule">日程と議運</a>
+  <a href="#bill">議案</a>
+  <a href="#meeting">会議集計</a>
+  <a href="#member">議員</a>
+  <a href="#question">一般質問</a>
+  <a href="#report">帳票</a>
+  <a href="#master">選択肢</a>
+  <a href="#import">Excelから取込</a>
+  <a href="#trouble">困ったとき</a>
+</nav>
+<main>
+
+<section id="start">
+  <h2>はじめに</h2>
+  <p>定例会の日程と議運、議案、会議、議員、一般質問をまとめて管理し、帳票を作るアプリです。インターネットは使いません。<code>index.html</code> を Edge か Chrome で開いて使います。この説明書（<code>説明書.html</code>）は同じフォルダに置いてください。</p>
+  <div class="flow"><span>① JSONを読み込む</span>→<span>② 入力・修正する</span>→<span>③ 帳票を出す</span>→<span>④ JSONを保存する</span></div>
+  <div class="warn"><b>データはアプリに残りません。</b>画面を閉じたり再読み込みしたりすると消えます。作業の終わりに必ず「<kbd>JSONを保存</kbd>」を押してください。</div>
+  <div class="warn"><b>個人情報が入ります。</b>保存したJSONやCSVには住所・生年月日・電話番号が含まれます。置き場所と受け渡しに注意してください。</div>
+</section>
+
+<section id="try">
+  <h2>まず試す</h2>
+  <p>架空のデータ <code>dummy.json</code>（GitHubでは <code>sample</code> フォルダ内）を「<kbd>JSONを読み込む</kbd>」で開くと、すべての画面と帳票を試せます。</p>
+  <ol>
+    <li>「定例会」タブで「令和8年第4回定例会」の行を押す</li>
+    <li>日程・議案・一般質問などがまとめて表示されることを確認する</li>
+    <li>「帳票」タブで種類を切り替えて見る</li>
+  </ol>
+  <p>試したあと実際のデータを使うときは「<kbd>新規作成</kbd>」を押すか、画面を開き直してください。</p>
+</section>
+
+<section id="load">
+  <h2>読み込みと保存</h2>
+  <table>
+    <tr><th>ボタン</th><th>できること</th></tr>
+    <tr><td><kbd>新規作成</kbd></td><td>空の状態にする</td></tr>
+    <tr><td><kbd>JSONを読み込む</kbd></td><td>1件または複数件を選ぶ。画面へのドラッグ&amp;ドロップも可</td></tr>
+    <tr><td><kbd>フォルダを読み込む</kbd></td><td>フォルダ内（下の階層も）のJSONをまとめて読む。ブラウザが「アップロード」と確認することがありますが、外部には送りません</td></tr>
+    <tr><td><kbd>JSONを保存</kbd></td><td><code>gikai_日付_時刻.json</code> を新しく作る（ダウンロードフォルダ）</td></tr>
+    <tr><td><kbd>説明書</kbd></td><td>この説明書を別のタブで開く。アプリのデータはそのまま残ります</td></tr>
+  </table>
+  <ul>
+    <li>次に使うときは、いちばん新しい保存ファイルを読み込みます。</li>
+    <li>複数のファイルを読むときは確認画面が出ます。過去の保存ファイルは、いちばん新しい1件だけにチェックが入ります（古いものを混ぜると、削除したデータが戻るためです）。</li>
+    <li>同じデータは1件にまとめ、内容が違うときは新しいファイルの値を使います。</li>
+    <li>今の画面に足したいときは「今の画面のデータに追加する」にチェックします。</li>
+  </ul>
+</section>
+
+<section id="common">
+  <h2>画面の共通操作</h2>
+  <h3>表示する定例会</h3>
+  <p>画面上部で定例会を選ぶと、日程・議案・会議集計・議員・一般質問・帳票がその会の表示になります。「<kbd>◀ 前の会</kbd>」「<kbd>次の会 ▶</kbd>」で移り、「<kbd>解除</kbd>」ですべて表示に戻ります。</p>
+  <h3>一覧</h3>
+  <ul>
+    <li>行を押すと編集（定例会タブは、その会の表示に切り替え）</li>
+    <li>列の見出しを押すと並べ替え。上の欄で絞込とキーワード検索</li>
+    <li>青い下線の定例会名・議員名を押すと、関連するデータに移動</li>
+    <li>「<kbd>＋ 追加</kbd>」「<kbd>Excelから取込</kbd>」で登録</li>
+    <li>「<kbd>Excel用にコピー</kbd>」「<kbd>CSV出力</kbd>」は、今表示している行が対象</li>
+  </ul>
+</section>
+
+<section id="session">
+  <h2>定例会</h2>
+  <ul>
+    <li>年・回・種別（定例／臨時）を登録します。</li>
+    <li>会期は、日程があれば自動で入ります（招集日 ～ 最後の「○号」の日）。このとき手で直しても日程の値に戻るので、日程のほうを直してください。</li>
+    <li>取扱い議案・請願陳情・発議案の番号は、空欄なら議案から自動で集計します。</li>
+    <li>行を押すと、その会の日程・議案・一般質問・特別委員・会議がまとめて出ます。</li>
+    <li>日程や議案などが紐づく定例会は削除できません。</li>
+  </ul>
+</section>
+
+<section id="schedule">
+  <h2>日程と議運</h2>
+  <h3>「回」の書き方</h3>
+  <table>
+    <tr><th>書き方</th><th>意味</th></tr>
+    <tr><td><code>R8.1定</code>　<code>R8.1臨</code></td><td>第1回定例会、第1回臨時会</td></tr>
+    <tr><td><code>R8.3-4定</code></td><td>第3回と第4回の間の閉会中</td></tr>
+    <tr><td><code>R8.4-R9.1定</code></td><td>年をまたぐ閉会中</td></tr>
+  </table>
+  <p>閉会中の日程と会議は、前後どちらの定例会を選んでも表示します。画面で追加するときは、「定例会」に前の会、「次の定例会」に後の会を選びます。</p>
+  <h3>議運の入力</h3>
+  <p>文章をそのまま貼り付けます。「9:30～」や「〜終了後」の行が1回分の始まりで、続く行が案件です。</p>
+<pre>9:30～
+１．発議案について
+２．最終日の日程について
+
+本会議終了後
+会派対応の発議案について</pre>
+  <h3>会議の行を作る</h3>
+  <p>「<kbd>会議を作る</kbd>」を押すと、日程から会議集計の行ができます。時間や傍聴数はあとで会議集計に入力します。</p>
+  <table>
+    <tr><th>日程</th><th>できる会議</th></tr>
+    <tr><td>○号_〜</td><td>本会議</td></tr>
+    <tr><td>都市・総務</td><td>都市環境常任委員会、総務常任委員会</td></tr>
+    <tr><td>協働・文教</td><td>協働経済常任委員会、文教福祉常任委員会</td></tr>
+    <tr><td>一・特予算／一・特決算</td><td>一般会計と特別会計の予算（決算）特別委員会</td></tr>
+    <tr><td>一般予算／一般決算</td><td>一般会計予算（決算）特別委員会</td></tr>
+    <tr><td>議運の記載がある日</td><td>議会運営委員会（1日2回なら2行）</td></tr>
+  </table>
+  <ul>
+    <li>同じ日・同じ名称の会議がすでにあれば作りません。何度押しても増えません。</li>
+    <li>閉会中と開会前（開会1週前など）の会議は、会期が「外」、回と定・臨が「-」になります。</li>
+    <li>日程をあとから直しても、作った会議は変わりません。会議集計で直してください。</li>
+  </ul>
+</section>
+
+<section id="bill">
+  <h2>議案</h2>
+  <ul>
+    <li>「種別1」「種別2」を選ぶと、選べる「結果」が切り替わります。</li>
+    <li>番号は同じ年の最大の次の番号が入ります（直せます）。</li>
+    <li>似た議案は、編集画面の「<kbd>複製して新規</kbd>」が使えます。</li>
+  </ul>
+  <h3>継続審査</h3>
+  <ol>
+    <li>提出した会では、結果に「継続審査」を選ぶ</li>
+    <li>次の会などで採決したら、結果を「認定」などに書き換え、採決日を入れる</li>
+  </ol>
+  <p>採決日が別の定例会の会期内なら自動で判定し、提出した会には「継続審査」、採決した会には「継続審査分」と表示します。議案の「定例会」は、提出した会のままにしてください。</p>
+</section>
+
+<section id="meeting">
+  <h2>会議集計</h2>
+  <ul>
+    <li>時間は実際にかかった時間を <code>1:20</code> の形で入力します。</li>
+    <li>開催日を入れると、会期内かどうか、回、定・臨が入ります。</li>
+    <li>一覧の下に、年度・名称ごとの回数、合計時間、傍聴数などの集計表が出ます（絞込が反映されます）。</li>
+  </ul>
+</section>
+
+<section id="member">
+  <h2>議員</h2>
+  <ul>
+    <li>基本情報と、任期・会派・委員会・役職の履歴を登録します。年齢は生年月日から計算します。</li>
+    <li>異動があったときは、古い行に終了日を入れ、新しい行を追加します。</li>
+    <li>一覧の所属は今日時点です。定例会を選ぶと、その会期の時点になります。</li>
+    <li>議員名を押すと、その人の一般質問・発議案・特別委員会・所属の履歴が出ます。</li>
+    <li>「<kbd>特別委員を一括指名</kbd>」で、委員会ごとに委員と役職をまとめて登録できます。</li>
+    <li>一覧の下の名簿は、指定した日の会派別・委員会別の一覧です。</li>
+  </ul>
+</section>
+
+<section id="question">
+  <h2>一般質問</h2>
+  <p>議員1人につき定例会ごとに1件です。通告書の文章をそのまま貼り付けると、行頭の番号で分けます。</p>
+<pre>１〇〇市で学ぶ
+(1)部活動について
+①部活動地域展開について
+(2)生涯学習について</pre>
+  <p>行頭が「１」は大項目、「(1)」は小項目、「①」は内容です。番号のない行は直前の項目の続きになります。</p>
+</section>
+
+<section id="report">
+  <h2>帳票</h2>
+  <p>上の「表示する定例会」で会を選び（未選択ならいちばん新しい会）、帳票の種類を選びます。</p>
+  <table>
+    <tr><th>帳票</th><th>内容</th></tr>
+    <tr><td>日程表</td><td>日・曜・日程・議運の開催時刻</td></tr>
+    <tr><td>議運案件一覧</td><td>日・曜・開催時刻・案件</td></tr>
+    <tr><td>議決結果一覧</td><td>種別ごとの番号・件名・付託委員会・議決月日・結果</td></tr>
+    <tr><td>議案付託表</td><td>付託委員会ごとの番号・件名</td></tr>
+    <tr><td>特別委員指名表</td><td>特別委員会ごとの氏名・会派・役職</td></tr>
+    <tr><td>一般質問通告一覧表</td><td>順位・月日・議員名・時間・通告内容</td></tr>
+  </table>
+  <ul>
+    <li>「<kbd>印刷／PDF保存</kbd>」：印刷画面で送信先を「PDFに保存」にするとPDFになります。</li>
+    <li>「<kbd>表をコピー</kbd>」：Word や Excel に貼り付けます。「<kbd>CSV出力</kbd>」も使えます。</li>
+    <li>用紙はA4の縦か横を選びます。</li>
+    <li>未入力の項目があるときの注意書きは、画面にだけ出ます（印刷されません）。</li>
+  </ul>
+</section>
+
+<section id="master">
+  <h2>選択肢</h2>
+  <p>プルダウンの中身を編集します。1行に1項目で、入力欄から離れると反映されます。選択肢もJSONに一緒に保存されます。「<kbd>初期値に戻す</kbd>」で元に戻せます。</p>
+</section>
+
+<section id="import">
+  <h2>Excelから取込</h2>
+  <ol>
+    <li>Excelで、見出し行ごと範囲を選んでコピーする</li>
+    <li>各タブの「<kbd>Excelから取込</kbd>」を開いて貼り付ける</li>
+    <li>追加・上書き・読み飛ばしの件数と、読めない行の理由を確認して「<kbd>取り込む</kbd>」</li>
+  </ol>
+  <p>見出し行があれば列名で対応します。見出しがないときは、次の列順とみなします。</p>
+  <table>
+    <tr><th>タブ</th><th>列（順番どおり）</th></tr>
+    <tr><td>定例会</td><td class="cols">年、会、種別、会期開始日、会期終了日、取扱い議案、取扱い請願・陳情、取扱い発議案</td></tr>
+    <tr><td>日程</td><td class="cols">回、日、曜、日程、議運</td></tr>
+    <tr><td>議案</td><td class="cols">年度、号、年、回、区分、種別1、種別2、議案番号/受理番号、件名、付託委員会、発議提出者、採決日、結果、提出者（団体名）、役職、提出者（代表者）、送付先、備考1、備考2</td></tr>
+    <tr><td>会議集計</td><td class="cols">年度、回、定・臨、会期、開催年、月、日、同日回、名称、時間、傍聴数、出席数、欠席数、依頼種別、備考１、備考２、備考３、内特別傍聴</td></tr>
+    <tr><td>議員</td><td class="cols">議員名、在任履歴、任期開始日、任期満了日、会派、会派開始日、会派終了日、常任委員会、常任委員会開始日、常任委員会終了日、常任委員会役職、常任委員会役職開始日、常任委員会役職終了日、特別委員会、特別委員会開始日、特別委員会終了日、特別委員会役職、特別委員会役職開始日、特別委員会役職終了日、特別委員会該当定例会、議席No、議員名かな、郵便番号、住所、生年月日、年齢、公開電話、電話番号、FAX、携帯電話番号、職業(当選時)、議会運営委員会開始日、議会運営委員会、議会運営委員会終了日、議会運営委員会役職、議会運営委員会役職開始日、議会運営委員会役職終了日、審議会委員１、審議会委員２、審議会委員３、審議会委員</td></tr>
+    <tr><td>一般質問</td><td class="cols">議員名、会派名、該当定例会、年月日、発言順位、通告時間数(分)、大項目、小項目、内容、通告内容</td></tr>
+  </table>
+</section>
+
+<section id="trouble">
+  <h2>困ったとき</h2>
+  <table>
+    <tr><th>こんなとき</th><th>確認すること</th></tr>
+    <tr><td>登録したはずのデータが一覧にない</td><td>上の「表示する定例会」を「解除」し、絞込とキーワードを空にする</td></tr>
+    <tr><td>入力したデータが消えた</td><td>「JSONを保存」の前に閉じると戻せません。ダウンロードフォルダの最新の <code>gikai_…json</code> を確認する</td></tr>
+    <tr><td>JSONが読み込めない</td><td>このアプリの形式か、ファイルが途中で切れていないか確認する</td></tr>
+    <tr><td>削除したデータが戻った</td><td>古い保存ファイルを一緒に読み込んでいないか確認する</td></tr>
+    <tr><td>会期がずれている</td><td>日程の「招集日」と「○号」の日付を確認する</td></tr>
+    <tr><td>説明書が開かない</td><td><code>index.html</code> と <code>説明書.html</code> が同じフォルダにあるか確認する</td></tr>
+  </table>
+</section>
+
+</main>
+</div>
+<script>
+'use strict';
+/* アプリから開いたときは、このタブを閉じて戻る（アプリを開き直すと読み込んだデータが消えるため） */
+const back = document.getElementById('back');
+const appOpen = () => !!window.opener && !window.opener.closed;
+if (appOpen()) back.textContent = '閉じてアプリに戻る';
+back.onclick = () => {
+  if (!appOpen()) { location.href = 'index.html'; return; }
+  window.close();
+  setTimeout(() => alert('このタブを閉じて、アプリのタブに戻ってください。'), 300);
+};
+</script>
+</body>
+</html>

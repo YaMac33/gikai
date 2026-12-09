@@ -106,6 +106,7 @@ body.drag{outline:4px dashed var(--accent);outline-offset:-8px}
   <button id="btnLoad" class="primary">JSONを読み込む</button>
   <button id="btnFolder">フォルダを読み込む</button>
   <button id="btnSave" class="primary">JSONを保存</button>
+  <button id="btnHelp">説明書</button>
   <input type="file" id="file" accept=".json,application/json" multiple hidden>
   <input type="file" id="folder" webkitdirectory hidden>
 </header>
@@ -1908,6 +1909,13 @@ const folderInput = document.getElementById('folder');
 document.getElementById('btnFolder').onclick = () => folderInput.click();
 folderInput.onchange = () => { openFiles([...folderInput.files]); folderInput.value = ''; };
 document.getElementById('btnSave').onclick = saveFile;
+// 画面を移るとデータが消えるため、説明書は別のタブで開く
+let helpWindow = null;
+document.getElementById('btnHelp').onclick = () => {
+  if (helpWindow && !helpWindow.closed) helpWindow.close();
+  helpWindow = window.open('説明書.html');
+  if (!helpWindow) alert('説明書を開けませんでした。index.html と同じフォルダの 説明書.html を直接開いてください。');
+};
 document.getElementById('btnNew').onclick = () => {
   if (dirty && !confirm('未保存の変更があります。破棄して新規作成しますか？')) return;
   db = emptyDb(); fileName = ''; dirty = false; current = ''; render();
