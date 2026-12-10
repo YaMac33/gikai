@@ -79,6 +79,15 @@ pre.preview{background:#f7f8fa;border:1px solid var(--line);border-radius:6px;pa
 .paper table.tally th{overflow-wrap:anywhere}
 .paper table.tally td:first-child{text-align:left;padding-left:4px}
 .paper table.tally td.gap{border-left:none;border-right:none;height:10px}
+.paper p.sub{text-align:center}
+.paper th{vertical-align:middle}
+.paper td.ac{text-align:center;vertical-align:middle}
+.paper td.al{text-align:left;vertical-align:middle}
+.paper section.break{border-top:2px dashed #999;margin-top:28px;padding-top:18px}
+.paper .nm{display:flex;justify-content:center;white-space:nowrap}
+.paper .nm .mk{display:inline-block;width:1em;text-align:center}
+.paper .nm .jf{display:inline-block;text-align:justify;text-align-last:justify;text-justify:inter-character}
+.field input[type=checkbox]{width:auto;justify-self:start}
 @media print{
   header,nav,.noprint,dialog{display:none!important}
   body{background:#fff;font-size:10.5pt}
@@ -86,13 +95,13 @@ pre.preview{background:#f7f8fa;border:1px solid var(--line);border-radius:6px;pa
   .paper,.paper.wide{border:none;padding:0;max-width:none;overflow:visible}
   .paper table{min-width:0;width:calc(100% - 2px);margin-left:1px}
   .paper th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .paper section.break{break-before:page}
+  .paper section.break{break-before:page;border:none;margin:0;padding:0}
 }
 @page gikaipage{size:A4 portrait;margin:0}
 /* 一般質問通告表（冊子）: A4縦・1頁34行。余白は頁の中で取る */
 .booklet{overflow-x:auto;font-family:"MS Gothic","ＭＳ ゴシック","MS PGothic",monospace}
 .gikai-page{position:relative;width:210mm;height:296.5mm;margin:6mm auto;padding:15mm;background:#fff;color:#000;box-shadow:0 0 4px rgba(0,0,0,.25)}
-.gikai-cover .cover-frame{position:absolute;top:5mm;left:5mm;right:5mm;bottom:5mm;border:2px solid #333}
+.gikai-cover .cover-frame{position:absolute;top:15mm;left:15mm;right:15mm;bottom:15mm;border:2px solid #333}
 .gikai-cover .cover-inner{position:relative;text-align:center;padding-top:25mm}
 .gikai-cover .c-title{margin-top:20mm;font-size:16pt}
 .gikai-cover .c-sub{font-size:11pt;margin-top:4mm}
@@ -188,7 +197,7 @@ const DEFAULT_MASTERS = {
 
 /* ================= 共通 ================= */
 const clone = o => JSON.parse(JSON.stringify(o));
-const emptyDb = () => ({meta:{形式:'gikai-data',版:7,更新日時:''}, 設定:{議会名:''}, 選択肢:clone(DEFAULT_MASTERS), 定例会:[], 日程:[], 議案:[], 会議:[], 議員:[], 一般質問:[]});
+const emptyDb = () => ({meta:{形式:'gikai-data',版:7,更新日時:'',保管場所:''}, 設定:{議会名:''}, 選択肢:clone(DEFAULT_MASTERS), 定例会:[], 日程:[], 議案:[], 会議:[], 議員:[], 一般質問:[]});
 let db = emptyDb();
 let dirty = false;
 let fileName = '';
@@ -546,6 +555,7 @@ function buildFields(fields, draft, after) {
     let input, extra = null;
     if (f.type === 'select') input = h('select', {});
     else if (f.type === 'textarea') input = h('textarea', {rows:2});
+    else if (f.type === 'checkbox') input = h('input', {type:'checkbox'});
     else if (f.type === 'datalist') {
       const id = 'dl' + (++listSeq);
       input = h('input', {type:'text', list:id});
@@ -559,10 +569,10 @@ function buildFields(fields, draft, after) {
         input.replaceChildren(h('option', {value:''}, ''), ...opts.map(o => h('option', {value:o[0]}, o[1])));
       }
       if (extra) extra.replaceChildren(...uniq(f.options(draft)).map(o => h('option', {value:o})));
-      if (input !== active) input.value = v;
+      if (input !== active) { if (f.type === 'checkbox') input.checked = !!v; else input.value = v; }
     };
-    input.addEventListener(f.type === 'select' ? 'change' : 'input', () => {
-      draft[f.key] = f.type === 'number' ? toNum(input.value) : input.value;
+    input.addEventListener(f.type === 'select' || f.type === 'checkbox' ? 'change' : 'input', () => {
+      draft[f.key] = f.type === 'checkbox' ? input.checked : f.type === 'number' ? toNum(input.value) : input.value;
       f.onChange?.(draft);
       refresh(input);
       after?.();
@@ -699,7 +709,7 @@ function openMemberView(m) {
   const questions = db.一般質問.filter(q => normName(q.議員名) === normName(m.議員名)).sort(bySession);
   const motions = db.議案.filter(b => membersIn(b.発議提出者).includes(m)).sort(bySession);
   const special = [...(m.特別委員会 || [])].sort((a, b) => sessionKey(b.定例会ID) - sessionKey(a.定例会ID));
-  const nowIn = [['会派', m.会派 ? [{名称:m.会派}] : []], ['常任委員会', m.常任委員会 || []], ['議会運営委員会', m.議会運営委員会 || []]].flatMap(([kind, list]) => list.map(c => [kind, c]));
+  const nowIn = [['会派', m.会派 ? [{名称:m.会派, 役職:m.会派代表 ? '代表' : ''}] : []], ['常任委員会', m.常任委員会 || []], ['議会運営委員会', m.議会運営委員会 || []]].flatMap(([kind, list]) => list.map(c => [kind, c]));
   dlg.append(
     h('div', {class:'head'}, `${m.議員名} の関連データ`),
     h('div', {class:'body'},
@@ -970,7 +980,7 @@ function editMeeting(src) {
 function editMember(src) {
   const isNew = !src?.id;
   const d = src ? clone(src) : {議員名:'', 議員名かな:'', 議席No:null, 生年月日:'', 郵便番号:'', 住所:'', 公開電話:'', 電話番号:'', FAX:'', 携帯電話番号:'', 職業:'',
-    審議会委員1:'', 審議会委員2:'', 審議会委員3:'', 審議会委員:'', 会派:'', 常任委員会:[], 議会運営委員会:[], 特別委員会:[]};
+    審議会委員1:'', 審議会委員2:'', 審議会委員3:'', 審議会委員:'', 会派:'', 会派代表:false, 常任委員会:[], 議会運営委員会:[], 特別委員会:[]};
   const committee = (title, master, special) => ({
     title,
     blank:() => ({名称:master ? '' : '議会運営委員会', ...(special ? {定例会ID:current} : {}), 役職:''}),
@@ -986,6 +996,7 @@ function editMember(src) {
       {key:'議員名', label:'議員名'},
       {key:'議員名かな', label:'議員名かな'},
       {key:'会派', label:'会派（現在）', type:'datalist', options:factionsInUse},
+      {key:'会派代表', label:'この会派の代表', type:'checkbox'},
       {key:'議席No', label:'議席No', type:'number'},
       {key:'生年月日', label:'生年月日', type:'date'},
       {key:'郵便番号', label:'郵便番号'},
@@ -1011,6 +1022,12 @@ function editMember(src) {
       d.議員名 = d.議員名.trim();
       if (!d.議員名) return '議員名は必須です。';
       if (db.議員.some(m => m.議員名 === d.議員名 && m.id !== d.id)) return '同じ議員名が登録されています。';
+      d.会派 = (d.会派 || '').trim();
+      if (!d.会派) d.会派代表 = false;
+      else if (d.会派代表) {
+        const other = db.議員.find(m => m.id !== d.id && m.会派 === d.会派 && m.会派代表);
+        if (other) return `${other.議員名} さんが「${d.会派}」の代表になっています。先にそちらのチェックを外してください。`;
+      }
       for (const k of ['常任委員会','議会運営委員会','特別委員会']) d[k] = d[k].filter(c => c.名称.trim());
       const old = db.議員.find(m => m.id === d.id)?.議員名;
       if (old && old !== d.議員名) {
@@ -1083,14 +1100,14 @@ function questionRows(q) {
 const toLong = iso => { const wa = toWa(iso); const [e, m, d] = wa.split('.'); return `${eraLong(e)}年${m}月${d}日`; };
 
 /* ---------- 議員の列（一覧・出力・取込で共用） ---------- */
-const MEMBER_HEADERS = ['議員名','会派','常任委員会','常任委員会役職','特別委員会','特別委員会開始日','特別委員会終了日','特別委員会役職','特別委員会該当定例会',
+const MEMBER_HEADERS = ['議員名','会派','会派代表','常任委員会','常任委員会役職','特別委員会','特別委員会開始日','特別委員会終了日','特別委員会役職','特別委員会該当定例会',
   '議席No','議員名かな','郵便番号','住所','生年月日','年齢','公開電話','電話番号','FAX','携帯電話番号','職　　業\n(当選時)',
   '議会運営委員会','議会運営委員会役職','審議会委員１','審議会委員２','審議会委員３','審議会委員'];
 /** 各配列を改行でつないで、MEMBER_HEADERS の順の1行にする。特別委員会の開始日・終了日は定例会に入力した設置日・終了日 */
 function memberLine(r, {standing, special, steering}) {
   const j = (list, get) => list.map(x => get(x) ?? '').join('\n');
   const set = c => sessionCommittee(c.定例会ID, c.名称);
-  return [r.議員名, r.会派,
+  return [r.議員名, r.会派, r.会派代表 ? '○' : '',
     j(standing, c => c.名称), j(standing, c => c.役職),
     j(special, c => c.名称), j(special, c => toWa(set(c)?.設置日)), j(special, c => toWa(set(c)?.終了日)), j(special, c => c.役職), j(special, c => sessionLabelOf(c)),
     r.議席No ?? '', r.議員名かな, r.郵便番号, r.住所, toWa(r.生年月日), ageOf(r.生年月日) ?? '', r.公開電話, r.電話番号, r.FAX, r.携帯電話番号, r.職業,
@@ -1237,7 +1254,7 @@ function roster() {
   const groups = new Map();
   const push = (g, name) => { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(name); };
   for (const m of seated()) {
-    if (m.会派) push('会派: ' + m.会派, m.議員名);
+    if (m.会派) push('会派: ' + m.会派, m.議員名 + (m.会派代表 ? '（代表）' : ''));
     for (const key of ['常任委員会','議会運営委員会']) (m[key] || []).forEach(c => push(c.名称, m.議員名 + (c.役職 ? `（${c.役職}）` : '')));
   }
   return h('div', {},
@@ -1305,7 +1322,7 @@ function openAppoint(sid, committeeName = '') {
 /* ================= 帳票 ================= */
 const REPORT_TYPES = ['議事日程表','議運案件一覧','議案付託表','請願（陳情）文書表','特別委員指名表','一般質問通告表','議決結果一覧','議決集計表','付託集計表','時間集計表'];
 const WIDE_REPORTS = ['請願（陳情）文書表','議決集計表','付託集計表','時間集計表'];
-const reportState = {種類:'議決結果一覧', 向き:'portrait', 付託せず:false, 集計範囲:'定例会', 年度:''};
+const reportState = {種類:'議決結果一覧', 向き:'portrait', 付託せず:false, 集計範囲:'定例会', 年度:'', 別紙:'', 凡例:true};
 /** 公式様式の見出し「（令和８年〇〇市議会第４回定例会）」 */
 const formSub = s => `（${zen(eraLong(s.年))}年${db.設定.議会名}第${zen(s.回)}回${s.区分}会）`;
 const monthDay = iso => iso ? `${+iso.slice(5, 7)}月${+iso.slice(8)}日` : '';
@@ -1374,19 +1391,6 @@ function bookletPages(list) {
 }
 
 /** 戻り値: {sections:[{heading, head, widths, rows}], warnings:[]} */
-/** 指名表の氏名: 姓と名をそれぞれ4文字分の幅にそろえる */
-function spreadName(name) {
-  const parts = String(name).trim().split(/[\s　]+/);
-  if (parts.length !== 2) return name;
-  const spread = (v, family) => {
-    const c = [...v];
-    if (c.length === 1) return family ? v + '　　　' : '　　　' + v;
-    if (c.length === 2) return c.join('　　');
-    if (c.length === 3) return c.join(' ');
-    return v;
-  };
-  return `${spread(parts[0], true)}　　${spread(parts[1], false)}`;
-}
 /* ---------- 集計表（市長提出8列・議員提出6列・合計） ---------- */
 const TALLY_MAYOR = ['条例','予算','決算','契約','財産','人事','専決処分','その他'];
 const TALLY_MEMBER = ['発議条例','意見書','決議','ほか','請願','陳情'];
@@ -1431,7 +1435,7 @@ const REPORTS = {
       return list.length && {
         heading:kind,
         head:['番号','件名', ...(motion ? ['提出者'] : []), '付託委員会','議決月日','結果'],
-        widths:motion ? [18, 36, 13, 13, 11, 9] : [18, 47, 15, 11, 9],
+        widths:motion ? [18, 36, 13, 13, 11, 9] : [18, 47, 15, 11, 9], align:motion ? 'clcccc' : 'clccc',
         rows:list.map(b => { const later = votedSession(b);
           return [b.番号, b.件名, ...(motion ? [b.発議提出者 === '-' ? '' : b.発議提出者] : []), b.付託委員会 === '-' ? '' : b.付託委員会, later ? '' : monthDay(b.採決日), later ? '継続審査' : b.結果]; })
       };
@@ -1439,7 +1443,7 @@ const REPORTS = {
     const carried = db.議案.filter(b => b.定例会ID !== sid && votedSession(b)?.id === sid)
       .sort((a, b) => sessionKey(a.定例会ID) - sessionKey(b.定例会ID) || orderIn(db.選択肢.種別1, a.種別1) - orderIn(db.選択肢.種別1, b.種別1) || byNumber(a, b));
     for (const from of uniq(carried.map(b => b.定例会ID))) sections.push({
-      heading:`継続審査分（${sessionName(from)}提出）`, head:['番号','件名','付託委員会','議決月日','結果'], widths:[18, 47, 15, 11, 9],
+      heading:`継続審査分（${sessionName(from)}提出）`, head:['番号','件名','付託委員会','議決月日','結果'], widths:[18, 47, 15, 11, 9], align:'clccc',
       rows:carried.filter(b => b.定例会ID === from).map(b => [b.番号, b.件名, b.付託委員会 === '-' ? '' : b.付託委員会, monthDay(b.採決日), b.結果])
     });
     const none = [...bills, ...carried].filter(b => !b.結果).length;
@@ -1452,7 +1456,7 @@ const REPORTS = {
     const names = uniq([...db.選択肢.付託委員会, ...bills.map(b => b.付託委員会)]).filter(v => !noRef(v));
     const group = (label, list) => list.sort((a, b) => orderIn(db.選択肢.種別1, a.種別1) - orderIn(db.選択肢.種別1, b.種別1) || byNumber(a, b))
       .map((b, i) => [...(i ? [] : [{v:label, rs:list.length}]), zen(b.番号), b.件名]);
-    const table = (list, extra) => ({head:['付託委員会','議案番号','件　　　　　名'], widths:[17, 18, 65], rows:list, ...extra});
+    const table = (list, extra) => ({head:['付託委員会','議案番号','件　　　　　名'], widths:[17, 18, 65], align:'ccl', rows:list, ...extra});
     const rowsOf = special => names.filter(v => /予算|決算|特別/.test(v) === special).flatMap(v => {
       const list = bills.filter(b => b.付託委員会 === v);
       return list.length ? group(committeeFull(v).replace(/(常任委員会|特別委員会)$/, '\n$1'), list) : [];
@@ -1461,7 +1465,7 @@ const REPORTS = {
     if (reportState.付託せず) { const list = bills.filter(b => noRef(b.付託委員会)); if (list.length) standing.push(...group('付託せず', list)); }
     const sections = [];
     if (standing.length) sections.push(table(standing));
-    if (special.length) sections.push(table(special, {pre:['（参考資料）', formSub(s)], title:'議案付託表（特別委員会）', pageBreak:standing.length > 0}));
+    if (special.length) sections.push(table(special, {pre:['（参考資料）', {sub:formSub(s)}], title:'議案付託表（特別委員会）', pageBreak:standing.length > 0}));
     const none = bills.filter(b => !b.付託委員会).length;
     return {sub:formSub(s), title:'議案付託表', sections, warnings:none ? [`付託委員会が未入力の議案が ${none}件あり、表に載っていません。`] : []};
   },
@@ -1472,25 +1476,35 @@ const REPORTS = {
       if (!groups.has(c.名称)) groups.set(c.名称, []);
       groups.get(c.名称).push({m, role:c.役職 || ''});
     }
-    const mark = r => r === '委員長' ? '◎' : r === '副委員長' ? '○' : '　';
+    const mark = r => r === '委員長' ? '◎' : r === '副委員長' ? '○' : '';
     const kana = x => x.m.議員名かな || x.m.議員名;
-    const all = [...groups].sort((a, b) => orderIn(db.選択肢.特別委員会, a[0]) - orderIn(db.選択肢.特別委員会, b[0]));
+    const compact = n => String(n).replace(/[\s　]+/g, '');
+    const kindOf = n => /予算/.test(n) ? 0 : /決算/.test(n) ? 1 : 2;   // 予算が先。予算と決算は別の指名表にする
+    const all = [...groups].sort((a, b) => kindOf(a[0]) - kindOf(b[0]) || orderIn(db.選択肢.特別委員会, a[0]) - orderIn(db.選択肢.特別委員会, b[0]));
     const setUp = name => { const iso = sessionCommittee(sid, name)?.設置日; if (!iso) return ''; const [e, m, d] = toWa(iso).split('.'); return `\n（${zen(`${eraLong(e)}.${m}.${d}`)}設置）`; };
-    const sections = [];
-    for (let i = 0; i < all.length; i += 2) {
-      const pair = all.slice(i, i + 2);
-      sections.push({head:[], widths:pair.length > 1 ? [18, 41, 41] : [18, 82], cls:'names', foot:['◎：委員長　　○：副委員長'], rows:[
-        ['委員会名', ...pair.map(([name]) => ({v:name + setUp(name), cls:'center'}))],
-        ['委　　員', ...pair.map(([, list]) => ({v:[...list].sort((a, b) => kana(a).localeCompare(kana(b), 'ja')).map(x => mark(x.role) + spreadName(x.m.議員名)).join('\n'), cls:'center'}))],
-        ['', ...pair.map(([, list]) => ({v:`（計${zen(list.length)}人）`, cls:'center'}))]
-      ]});
-    }
+    const sheets = [];
+    for (const k of [0, 1, 2]) { const list = all.filter(([n]) => kindOf(n) === k); for (let i = 0; i < list.length; i += 2) sheets.push(list.slice(i, i + 2)); }
+    const sub = formSub(sessionOf(sid));
+    const sections = sheets.map((pair, i) => {
+      const lists = pair.map(([, list]) => [...list].sort((a, b) => kana(a).localeCompare(kana(b), 'ja')));
+      const width = Math.max(2, ...lists.flat().map(x => [...compact(x.m.議員名)].length));   // いちばん長い名前の字数に均等割り付け
+      return {
+        pre:[...(reportState.別紙 ? [reportState.別紙] : []), {sub}], title:'特別委員指名表', head:[], widths:pair.length > 1 ? [18, 41, 41] : [18, 82], cls:'names', align:'ccc',
+        foot:reportState.凡例 ? ['◎：委員長　　○：副委員長'] : [], pageBreak:i > 0,
+        rows:[
+          ['委員会名', ...pair.map(([name]) => name + setUp(name))],
+          ['委　　員', ...lists.map(list => ({v:list.map(x => mark(x.role) + compact(x.m.議員名)).join('\n'),
+            nodes:list.map(x => h('div', {class:'nm'}, h('span', {class:'mk'}, mark(x.role)), h('span', {class:'jf', style:`width:${width}em`}, compact(x.m.議員名))))}))],
+          ['', ...lists.map(list => `（計${zen(list.length)}人）`)]
+        ]
+      };
+    });
     const noKana = [...groups.values()].some(list => list.some(x => !x.m.議員名かな));
     const noSet = [...groups.keys()].filter(n => !sessionCommittee(sid, n)?.設置日);
     const warnings = [];
     if (noKana) warnings.push('議員名かなが未入力の人がいるため、五十音順にならないことがあります。');
     if (noSet.length) warnings.push(`設置日が未入力です（${noSet.join('、')}）。定例会の編集画面で入力してください。`);
-    return {sub:formSub(sessionOf(sid)), title:'特別委員指名表', sections, warnings};
+    return {sub:'', title:'', sections, warnings};
   },
   議事日程表(sid) {
     const s = sessionOf(sid);
@@ -1517,7 +1531,7 @@ const REPORTS = {
     }
     const range = numbers.length ? `（第${zen(Math.min(...numbers))}号～第${zen(Math.max(...numbers))}号）` : '';
     return {sub:formSub(s), title:`議事日程表 ${range}`, warnings:[], sections:[{
-      head:[[{v:'日次', rs:2}, {v:'議事日程', cs:5}], ['番号','月日','開議時間','議事内容','備考']], widths:[4.5, 7.5, 13, 11, 41, 23], rows, cls:'agenda'
+      head:['日次', {v:'議事日程\n番号', csv:'議事日程番号'}, '月日', '開議時間', '議事内容', '備考'], widths:[4.5, 8.5, 13, 11, 40, 23], align:'ccccll', rows, cls:'agenda'
     }]};
   },
   '請願（陳情）文書表'(sid) {
@@ -1531,7 +1545,7 @@ const REPORTS = {
     });
     const none = list.filter(b => !b.受理日).length;
     return {sub:formSub(sessionOf(sid)), title:'請願（陳情）文書表', warnings:none ? [`受理年月日が未入力のものが ${none}件あります。`] : [],
-      sections:rows.length ? [{head:['受理\n年月日','受理\n番号','件　　名','提　出　者','要旨','付託\n委員会'], widths:[8, 6, 31, 33, 11, 11], rows}] : []};
+      sections:rows.length ? [{head:['受理\n年月日','受理\n番号','件　　名','提　出　者','要旨','付託\n委員会'], widths:[8, 6, 31, 33, 11, 11], align:'ccllcc', rows}] : []};
   },
   議決集計表(sid) {
     const s = sessionOf(sid), yearly = reportState.集計範囲 === '年度';
@@ -1648,7 +1662,7 @@ function paperCell(value, outline) {
 }
 /** セルは文字か {v, rs, cs, cls} */
 const asCell = c => c !== null && typeof c === 'object' ? c : {v:c};
-const spanned = (tag, c) => h(tag, {rowspan:c.rs > 1 ? c.rs : null, colspan:c.cs > 1 ? c.cs : null, class:c.cls || null}, cellText(c.v));
+const spanned = (tag, c, extra) => h(tag, {rowspan:c.rs > 1 ? c.rs : null, colspan:c.cs > 1 ? c.cs : null, class:[c.cls, extra].filter(Boolean).join(' ') || null}, c.nodes || cellText(c.v));
 const headRows = head => !head.length ? [] : Array.isArray(head[0]) ? head : [head];
 /** CSV用に結合セルを展開する */
 function toGrid(rows) {
@@ -1657,22 +1671,31 @@ function toGrid(rows) {
     let col = 0;
     for (const c of r.map(asCell)) {
       while (grid[i][col] !== undefined) col++;
-      for (let y = 0; y < (c.rs || 1); y++) for (let x = 0; x < (c.cs || 1); x++) if (grid[i + y]) grid[i + y][col + x] = y || x ? '' : c.v;
+      for (let y = 0; y < (c.rs || 1); y++) for (let x = 0; x < (c.cs || 1); x++) if (grid[i + y]) grid[i + y][col + x] = y || x ? '' : c.csv ?? c.v;
       col += c.cs || 1;
     }
   });
   return grid.map(r => Array.from(r, v => v ?? ''));
 }
 function paperSection(sec) {
-  const heads = headRows(sec.head);
+  const heads = headRows(sec.head), align = sec.align || '', busy = [];
+  /** 結合セルがあっても列番号がずれないようにして、列ごとの揃え（c=上下左右中央, l=上下中央・左寄せ）を付ける */
+  const bodyRow = (r, y) => { let col = 0;
+    return h('tr', {}, r.map((v, i) => {
+      while ((busy[col] || 0) > y) col++;
+      const c = asCell(v), at = col;
+      for (let k = 0; k < (c.cs || 1); k++) busy[col + k] = y + (c.rs || 1);
+      col += c.cs || 1;
+      return sec.outline === i ? paperCell(v, true) : spanned('td', c, align[at] === 'c' ? 'ac' : align[at] === 'l' ? 'al' : '');
+    })); };
   return h('section', {class:sec.pageBreak ? 'break' : null},
-    (sec.pre || []).map(line => h('p', {}, line)),
+    (sec.pre || []).map(line => typeof line === 'string' ? h('p', {}, line) : h('p', {class:'sub'}, line.sub)),
     sec.title && h('h1', {}, sec.title),
     sec.heading && h('h2', {}, sec.heading),
     h('table', {class:sec.cls || null},
       h('colgroup', {}, sec.widths.map(w => h('col', {style:`width:${w}%`}))),
       heads.length > 0 && h('thead', {}, heads.map(r => h('tr', {}, r.map(c => spanned('th', asCell(c)))))),
-      h('tbody', {}, sec.rows.map(r => h('tr', {}, r.map((v, i) => sec.outline === i ? paperCell(v, true) : spanned('td', asCell(v))))))),
+      h('tbody', {}, sec.rows.map(bodyRow))),
     (sec.foot || []).map(line => h('p', {class:'term'}, line)));
 }
 function renderReports() {
@@ -1694,11 +1717,11 @@ function renderReports() {
   const term = !official && session?.会期開始日 ? `会期　${toLong(session.会期開始日)}～${session.会期終了日 ? toLong(session.会期終了日) : ''}` : '';
   const paper = booklet ? h('div', {class:'booklet'}, report.pages.length ? report.pages : h('p', {}, '該当するデータがありません。'))
     : h('div', {class:'paper' + (reportState.向き === 'landscape' ? ' wide' : '')},
-    report.sub && h('p', {}, report.sub),
-    h('h1', {}, title), term && h('p', {class:'term'}, term),
+    report.sub && h('p', {class:'sub'}, report.sub),
+    title && h('h1', {}, title), term && h('p', {class:'term'}, term),
     report.sections.map(paperSection),
     !report.sections.length && h('p', {}, '該当するデータがありません。'));
-  const csv = () => [...(report.sub ? [[report.sub]] : []), [title], ...report.sections.flatMap(sec => [[], ...[...(sec.pre || []), sec.title, sec.heading].filter(Boolean).map(v => [v]),
+  const csv = () => [...(report.sub ? [[report.sub]] : []), ...(title ? [[title]] : []), ...report.sections.flatMap(sec => [[], ...[...(sec.pre || []).map(l => typeof l === 'string' ? l : l.sub), sec.title, sec.heading].filter(Boolean).map(v => [v]),
     ...toGrid([...headRows(sec.head), ...sec.rows]), ...(sec.foot || []).map(v => [v])])];
   const copy = () => {
     const range = document.createRange();
@@ -1714,6 +1737,8 @@ function renderReports() {
   page.textContent = booklet ? '@page{size:A4 portrait;margin:0}' : `@page{size:A4 ${reportState.向き};margin:15mm}`;
   const none = h('input', {type:'checkbox', onchange:() => { reportState.付託せず = none.checked; renderReports(); }});
   none.checked = reportState.付託せず;
+  const legend = h('input', {type:'checkbox', onchange:() => { reportState.凡例 = legend.checked; renderReports(); }});
+  legend.checked = reportState.凡例;
   main.replaceChildren(
     h('div', {class:'bar noprint'},
       select('種類', REPORT_TYPES.map(t => [t, t])),
@@ -1723,6 +1748,8 @@ function renderReports() {
       type === '時間集計表' && select('年度', [['', '定例会に合わせる'], ...uniq(db.会議.map(m => fiscalOf(m.開催日)).filter(Boolean)).sort((a, b) => eraAD(b) - eraAD(a)).map(y => [y, `${eraLong(y)}年度`])]),
       type === '議決集計表' && select('集計範囲', [['定例会','定例会ごと'], ['年度','年度']]),
       type === '議案付託表' && h('label', {}, none, ' 付託しない議案も載せる'),
+      type === '特別委員指名表' && select('別紙', [['', '別紙なし'], ['（別紙１）', '（別紙１）'], ['（別紙２）', '（別紙２）']]),
+      type === '特別委員指名表' && h('label', {}, legend, ' ◎○の凡例を表示'),
       type === '特別委員指名表' && h('button', {onclick:() => openAppoint(sid)}, '特別委員を一括指名'),
       h('span', {class:'spacer'}),
       h('button', {class:'primary', onclick:() => print()}, '印刷／PDF保存'),
@@ -1860,12 +1887,12 @@ const IMPORTERS = {
   },
   議員(r, t) {
     if (!r.議員名) throw new Error('議員名がありません');
-    const info = {生年月日:dateCell(r, '生年月日'), 職業:r[normHead('職　　業\n(当選時)')], 会派:r.会派};
+    const info = {生年月日:dateCell(r, '生年月日'), 職業:r[normHead('職　　業\n(当選時)')], 会派:r.会派, 会派代表:/^(○|〇|◎|●|代表|1|true|はい|yes)$/i.test(nfkc(r.会派代表)) ? true : ''};
     for (const k of ['議員名かな','郵便番号','住所','公開電話','電話番号','FAX','携帯電話番号','審議会委員1','審議会委員2','審議会委員3','審議会委員']) info[k] = r[k];
     info.議席No = toNum(r.議席No);
     if (info.議席No == null && !['', '-'].includes(nfkc(r.議席No))) throw new Error(`議席Noを読めません（${r.議席No}）`);
     let m = t.議員.find(x => x.議員名 === r.議員名);
-    if (!m) t.議員.push(m = {id:uid('m'), 議員名:r.議員名, 会派:'', 常任委員会:[], 議会運営委員会:[], 特別委員会:[]});
+    if (!m) t.議員.push(m = {id:uid('m'), 議員名:r.議員名, 会派:'', 会派代表:false, 常任委員会:[], 議会運営委員会:[], 特別委員会:[]});
     for (const k of ['常任委員会','議会運営委員会','特別委員会']) m[k] ||= [];
     for (const [k, v] of Object.entries(info)) if (v !== '' && v != null) m[k] = v;   // 空欄では消さない
     for (const k of ['常任委員会','特別委員会','議会運営委員会']) {
@@ -2033,7 +2060,7 @@ function renderMasters() {
 
 function updateStatus() {
   const el = document.getElementById('status');
-  el.textContent = (fileName || 'ファイル未読込') + (!dirty && db.meta.更新者 ? `　最終更新 ${db.meta.更新者}` : '') + (dirty ? '　● 未保存の変更あり（「JSONを保存」を押してください）' : '');
+  el.textContent = (fileName || 'ファイル未読込') + (!dirty && db.meta.更新者 ? `　最終更新 ${db.meta.更新者}` : '') + (db.meta.保管場所 ? `　保管場所 ${db.meta.保管場所}` : '') + (dirty ? '　● 未保存の変更あり（「JSONを保存」を押してください）' : '');
   el.className = dirty ? 'dirty' : '';
 }
 function markDirty() { dirty = true; updateStatus(); }
@@ -2157,6 +2184,7 @@ function loadData(text) {
   base.議員.forEach(m => {
     delete m.任期;
     m.会派 = typeof m.会派 === 'string' ? m.会派 : '';
+    m.会派代表 = !!m.会派代表 && !!m.会派;
     for (const k of ['常任委員会','議会運営委員会','特別委員会']) m[k] = (m[k] || []).map(c => ({...c, 役職:typeof c.役職 === 'string' ? c.役職 : ''}));
   });
   base.一般質問.forEach(r => {
@@ -2305,12 +2333,14 @@ async function openFiles(files) {
 let updater = '';
 const cleanName = v => String(v || '').replace(/[\\/:*?"<>|\s\x00-\x1f]/g, '').slice(0, 20);
 function saveFile() {
-  const d = {更新者:updater || db.meta.更新者 || ''};
+  const d = {更新者:updater || db.meta.更新者 || '', 保管場所:db.meta.保管場所 || ''};
   openDialog({
     title:'JSONを保存', saveLabel:'保存', after:() => {},
     body:h('div', {},
       buildFields([{key:'更新者', label:'更新者の名前（ファイル名にも入ります）', wide:true}], d),
-      h('p', {class:'note'}, '例: gikai_20261210_0827_〇〇.json　（空白や / : * ? " < > | は除かれます）')),
+      h('p', {class:'note'}, '例: gikai_20261210_0827_〇〇.json　（空白や / : * ? " < > | は除かれます）'),
+      buildFields([{key:'保管場所', label:'JSONの保管場所（メモ・任意）', wide:true, placeholder:'例: \\\\〇〇サーバー\\議会事務局\\gikai\\data'}], d),
+      h('p', {class:'note'}, 'JSONの中に記録されます。保存する場所を変える機能ではなく、あとで探すためのメモです。ブラウザの保存先は、ブラウザの設定で決まります。')),
     onSave() {
       const name = cleanName(d.更新者);
       if (!name) return '更新者の名前を入力してください。';
@@ -2318,6 +2348,7 @@ function saveFile() {
       const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString();
       db.meta.更新日時 = now.slice(0, 19);
       db.meta.更新者 = name;
+      db.meta.保管場所 = (d.保管場所 || '').trim();
       fileName = `gikai_${now.slice(0, 10).replace(/-/g, '')}_${now.slice(11, 16).replace(':', '')}_${name}.json`;
       download(fileName, JSON.stringify(db, null, 2), 'application/json');
       dirty = false; updateStatus();
