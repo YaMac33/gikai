@@ -1345,9 +1345,11 @@ function openAppoint(sid, committeeName = '') {
 /* ================= 帳票 ================= */
 const REPORT_TYPES = ['議事日程表','議案付託表','請願（陳情）文書表','委員会審査結果表','委員会審査報告書','特別委員指名表','一般質問通告表','議決結果一覧','議決集計表','付託集計表','時間集計表'];
 const WIDE_REPORTS = ['請願（陳情）文書表','議決集計表','付託集計表','時間集計表'];
-const reportState = {種類:'議決結果一覧', 向き:'portrait', 付託せず:false, 集計範囲:'定例会', 時間単位:'定例会別', 年度:'', 別紙:'', 凡例:true, 委員長印:true, 副委員長印:true, 請願様式:'文書表', 請願付託:true, 日付:'', 報告委員会:''};
+const reportState = {種類:'議決結果一覧', 向き:'portrait', 付託せず:false, 集計範囲:'定例会', 時間単位:'定例会別', 年度:'', 別紙:'', 凡例:true, 委員長印:true, 副委員長印:true, 請願様式:'文書表', 号の範囲:'', 請願付託:true, 日付:'', 報告委員会:''};
 /** 公式様式の見出し「（令和８年〇〇市議会第４回定例会）」 */
 const formSub = s => `（${zen(eraLong(s.年))}年${db.設定.議会名}第${zen(s.回)}回${s.区分}会）`;
+/** 議事日程表の「号」の一覧（日程に登録されている「○号」の番号） */
+const agendaNumbers = sid => uniq(scheduleRows(sid).filter(r => !r.次の定例会ID && isSitting(r.日程)).map(r => Number(nfkc(r.日程).match(/^\d+/)[0]))).sort((a, b) => a - b);
 const isNoRef = v => !v || v === '付託せず' || v === '-';
 /** 付託委員会の名前を、特別委員会→常任委員会の順（マスタの並び）にして返す */
 const committeesOf = list => {
@@ -1547,8 +1549,7 @@ const REPORTS = {
     const s = sessionOf(sid);
     const own = scheduleRows(sid).filter(r => !r.次の定例会ID);
     if (!s.会期開始日 || !s.会期終了日) return {sections:[], warnings:['会期がありません。日程に「招集日」と「○号」の行を登録してください。']};
-    const rows = [], numbers = [];
-    let month = '';
+    const all = [], numbers = [];
     for (let date = s.会期開始日, n = 1; date <= s.会期終了日 && n <= 200; date = nextDay(date), n++) {
       const list = own.filter(r => r.日付 === date);
       const main = list.find(r => isSitting(r.日程));
@@ -1562,11 +1563,20 @@ const REPORTS = {
         content = filled(main.議事内容, d.議事内容);
       } else content = list.map(r => filled(r.議事内容, '')).filter(Boolean).join('\n') || `休会（${restReason(sid, date, list)}のため）`;
       const notes = drafts.map(({r, d}) => filled(r.備考, d.備考)).filter(Boolean).join('\n');
-      const m = +date.slice(5, 7);
-      rows.push([n, no == null ? '' : `第${no}号`, `${m === month ? '' : m + '月'}${+date.slice(8)}日(${weekday(date)})`, time, content, notes]);
-      month = m;
+      all.push({n, no, date, time, content, notes});
     }
-    const range = numbers.length ? `（第${zen(Math.min(...numbers))}号～第${zen(Math.max(...numbers))}号）` : '';
+    // 号の範囲: '' 自動 / 'to:k' 第１号～第k号（その日まで）/ 'only:k' 第k号の1日分だけ
+    const [mode, kStr] = String(reportState.号の範囲 || '').split(':'), k = Number(kStr);
+    const dateOfNo = no => all.find(x => x.no === no)?.date;
+    let shown = all, range = numbers.length ? `（第${zen(Math.min(...numbers))}号～第${zen(Math.max(...numbers))}号）` : '';
+    if (mode === 'to' && dateOfNo(k)) { shown = all.filter(x => x.date <= dateOfNo(k)); range = `（第${zen(Math.min(...numbers))}号～第${zen(k)}号）`; }
+    else if (mode === 'only' && dateOfNo(k)) { shown = all.filter(x => x.date === dateOfNo(k)); range = `（第${zen(k)}号）`; }
+    let month = '';
+    const rows = shown.map(x => {
+      const m = +x.date.slice(5, 7), label = `${m === month ? '' : m + '月'}${+x.date.slice(8)}日(${weekday(x.date)})`;
+      month = m;
+      return [x.n, x.no == null ? '' : `第${x.no}号`, label, x.time, /^\s*休会/.test(x.content) ? {v:x.content, cls:'ac'} : x.content, x.notes];
+    });
     return {sub:formSub(s), title:`議事日程表 ${range}`, warnings:[], sections:[{
       head:['日次', {v:'議事日程\n番号', csv:'議事日程番号'}, '月日', '開議時間', '議事内容', '備考'], widths:[4.5, 8.5, 13, 11, 40, 23], align:'ccccll', rows, cls:'agenda'
     }]};
@@ -1579,17 +1589,16 @@ const REPORTS = {
     const ref = b => b.付託委員会 === '-' ? '' : b.付託委員会;
     const rows = list.map((b, i) => {
       const [e, m, d] = b.受理日 ? toWa(b.受理日).split('.') : ['', '', ''];
-      if (listing) return [b.受理日 ? zen(toLong(b.受理日)) : '', numOf(b.番号) ?? b.番号, b.件名, submitter(b), ...(withRef ? [ref(b)] : [])];
-      return [b.受理日 ? `${e.slice(1)}/\n${m}/${d}` : '', numOf(b.番号) ?? b.番号, b.件名, submitter(b),
-        i && gist(list[i - 1]) === gist(b) ? {v:'〃', cls:'center'} : gist(b), ...(withRef ? [ref(b)] : [])];
+      const date = b.受理日 ? `${e.slice(1)}/\n${m}/${d}` : '', refText = withRef ? ref(b) : '';
+      if (listing) return [date, numOf(b.番号) ?? b.番号, b.件名, submitter(b), refText];
+      return [date, numOf(b.番号) ?? b.番号, b.件名, submitter(b), i && gist(list[i - 1]) === gist(b) ? {v:'〃', cls:'center'} : gist(b), refText];
     });
     const none = list.filter(b => !b.受理日).length;
-    const head = listing ? ['受理年月日','受理\n番号','件　　名','提　出　者'] : ['受理\n年月日','受理\n番号','件　　名','提　出　者','要旨'];
-    const widths = listing ? [17, 9, 40, 24] : [8, 6, 31, 33, 11], align = listing ? 'ccll' : 'ccllc';
-    if (withRef) { head.push('付託\n委員会'); widths.push(listing ? 10 : 11); }
+    const head = listing ? ['受理\n年月日','受理\n番号','件　　名','提　出　者','付託\n委員会'] : ['受理\n年月日','受理\n番号','件　　名','提　出　者','要旨','付託\n委員会'];
+    const widths = listing ? [9, 7, 40, 31, 13] : [8, 6, 31, 33, 11, 11], align = listing ? 'ccllc' : 'ccllcc';
     const total = widths.reduce((x, y) => x + y, 0);
     return {sub:formSub(sessionOf(sid)), title:listing ? '請願（陳情）一覧表' : '請願（陳情）文書表', warnings:none ? [`受理年月日が未入力のものが ${none}件あります。`] : [],
-      sections:rows.length ? [{head, widths:widths.map(w => w * 100 / total), align:align + (withRef ? 'c' : ''), rows}] : []};
+      sections:rows.length ? [{head, widths:widths.map(w => w * 100 / total), align, rows}] : []};
   },
   委員会審査結果表(sid) {
     const s = sessionOf(sid);
@@ -1799,7 +1808,7 @@ function paperSection(sec) {
       const c = asCell(v), at = col;
       for (let k = 0; k < (c.cs || 1); k++) busy[col + k] = y + (c.rs || 1);
       col += c.cs || 1;
-      return sec.outline === i ? paperCell(v, true) : spanned('td', c, align[at] === 'c' ? 'ac' : align[at] === 'l' ? 'al' : '');
+      return sec.outline === i ? paperCell(v, true) : spanned('td', c, /(^|\s)(ac|center)(\s|$)/.test(c.cls || '') ? '' : align[at] === 'c' ? 'ac' : align[at] === 'l' ? 'al' : '');
     })); };
   return h('section', {class:sec.pageBreak ? 'break' : null},
     (sec.pre || []).map(preLine),
@@ -1862,8 +1871,9 @@ function renderReports() {
       type === '時間集計表' && ['定例会別', '月別'].includes(reportState.時間単位) && select('年度', [['', '定例会に合わせる'], ...uniq(db.会議.map(m => fiscalOf(m.開催日)).filter(Boolean)).sort((a, b) => eraAD(b) - eraAD(a)).map(y => [y, `${eraLong(y)}年度`])]),
       (type === '議決集計表' || type === '付託集計表') && select('集計範囲', [['定例会','選んだ定例会'], ['年度','選んだ定例会の年度'], ['全期間','全期間']]),
       type === '議案付託表' && h('label', {}, none, ' 付託しない議案も載せる'),
+      type === '議事日程表' && select('号の範囲', [['', '自動（日程にある号）'], ...agendaNumbers(sid).flatMap(k => [...(k > 1 ? [[`to:${k}`, `第１号～第${zen(k)}号`]] : []), [`only:${k}`, `第${zen(k)}号のみ（1日分）`]])]),
       type === '請願（陳情）文書表' && select('請願様式', [['文書表', '文書表'], ['一覧表', '一覧表']]),
-      type === '請願（陳情）文書表' && h('label', {}, flag('請願付託'), ' 付託委員会を表示'),
+      type === '請願（陳情）文書表' && h('label', {}, flag('請願付託'), ' 付託委員会名を表示（外すと列は残して空白）'),
       (type === '委員会審査結果表' || type === '委員会審査報告書') && h('label', {}, type === '委員会審査結果表' ? '現在日（空欄は最後の委員会の日） ' : '報告日（空欄は委員会の最後の採決日） ',
         h('input', {type:'date', value:reportState.日付, onchange:e => { reportState.日付 = e.target.value; renderReports(); }})),
       type === '委員会審査報告書' && select('報告委員会', [['', 'すべての委員会'], ...committeesOf(db.議案.filter(b => b.定例会ID === sid && !isNoRef(b.付託委員会) && b.委員会結果)).map(n => [n, committeeFull(n)])]),
