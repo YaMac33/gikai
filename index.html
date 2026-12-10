@@ -595,19 +595,12 @@ function openDialog({title, body, onSave, onDelete, onCopy, saveLabel = '保存'
   const dlg = h('dialog', {});
   const err = h('div', {class:'error'});
   const close = () => { dlg.close(); dlg.remove(); };
-  const finish = msg => {
+  const save = () => {
+    const msg = onSave();
     if (typeof msg === 'string') { err.textContent = msg; err.scrollIntoView({block:'nearest'}); return; }
     if (msg === false) return;
     close(); after();
   };
-  const save = () => {
-    const msg = onSave();
-    if (msg && typeof msg.then === 'function') {
-      okButton.disabled = true;
-      msg.then(finish, e => finish(String(e && e.message || e))).finally(() => { okButton.disabled = false; });
-    } else finish(msg);
-  };
-  const okButton = h('button', {class:'primary', onclick:save}, saveLabel);
   dlg.append(
     h('div', {class:'head'}, title),
     h('div', {class:'body'}, body, err),
@@ -616,7 +609,7 @@ function openDialog({title, body, onSave, onDelete, onCopy, saveLabel = '保存'
       onCopy && h('button', {onclick:() => { close(); onCopy(); }}, '複製して新規'),
       h('span', {class:'spacer'}),
       h('button', {onclick:close}, 'キャンセル'),
-      okButton));
+      h('button', {class:'primary', onclick:save}, saveLabel)));
   document.body.append(dlg);
   dlg.showModal();
 }
@@ -2040,7 +2033,7 @@ function renderMasters() {
 
 function updateStatus() {
   const el = document.getElementById('status');
-  el.textContent = (fileName || 'ファイル未読込') + (!dirty && db.meta.更新者 ? `　最終更新 ${db.meta.更新者}` : '') + (dataDir ? '　保存先: dataフォルダ' : '') + (dirty ? '　● 未保存の変更あり（「JSONを保存」を押してください）' : '');
+  el.textContent = (fileName || 'ファイル未読込') + (!dirty && db.meta.更新者 ? `　最終更新 ${db.meta.更新者}` : '') + (dirty ? '　● 未保存の変更あり（「JSONを保存」を押してください）' : '');
   el.className = dirty ? 'dirty' : '';
 }
 function markDirty() { dirty = true; updateStatus(); }
@@ -2311,117 +2304,32 @@ async function openFiles(files) {
 }
 let updater = '';
 const cleanName = v => String(v || '').replace(/[\\/:*?"<>|\s\x00-\x1f]/g, '').slice(0, 20);
-
-/* ---- 保存先（dataフォルダ）----
-   ブラウザは index.html の場所を知らないため、最初に一度フォルダを選ぶ。
-   「index.html のあるフォルダ」を選ぶと、その中の data（なければ作る）を使う。「data」を直接選んでもよい。
-   使えない環境（Firefox等）や失敗したときは、従来どおりダウンロードで保存する。 */
-let dataDir = null;
-const canPickDir = () => typeof window.showDirectoryPicker === 'function';
-async function pickDataDir() {
-  const picked = await window.showDirectoryPicker({id:'gikai-data', mode:'readwrite'});
-  dataDir = picked.name === 'data' ? picked : await picked.getDirectoryHandle('data', {create:true});
-  updateStatus();
-  return dataDir;
-}
-async function readableDir(picked) {
-  if (picked.name === 'data') return picked;
-  try { return await picked.getDirectoryHandle('data'); } catch { return picked; }
-}
-async function ensureWritable(dir) {
-  const opt = {mode:'readwrite'};
-  if (dir.queryPermission && await dir.queryPermission(opt) === 'granted') return;
-  if (dir.requestPermission && await dir.requestPermission(opt) === 'granted') return;
-  throw new Error('フォルダへの書き込みが許可されませんでした。');
-}
-async function uniqueName(dir, name) {
-  const base = name.replace(/\.json$/i, '');
-  for (let i = 0; i < 100; i++) {
-    const n = i ? `${base} (${i}).json` : name;
-    try { await dir.getFileHandle(n); } catch (e) { if (e && e.name === 'NotFoundError') return n; throw e; }
-  }
-  throw new Error('同じ名前のファイルが多すぎます。');
-}
-async function writeToDataDir(name, text) {
-  if (!dataDir) await pickDataDir();
-  await ensureWritable(dataDir);
-  const n = await uniqueName(dataDir, name);
-  const w = await (await dataDir.getFileHandle(n, {create:true})).createWritable();
-  await w.write(text);
-  await w.close();
-  return n;
-}
 function saveFile() {
   const d = {更新者:updater || db.meta.更新者 || ''};
-  const dest = h('p', {class:'note'});
-  const showDest = () => { dest.textContent = !canPickDir() ? '保存先: ダウンロードフォルダ（このブラウザはフォルダへの直接保存に対応していません）'
-    : dataDir ? '保存先: dataフォルダ（選択済み）' : '保存先: dataフォルダ（保存を押すと、場所を選ぶ画面が出ます）'; };
-  showDest();
   openDialog({
     title:'JSONを保存', saveLabel:'保存', after:() => {},
     body:h('div', {},
       buildFields([{key:'更新者', label:'更新者の名前（ファイル名にも入ります）', wide:true}], d),
-      h('p', {class:'note'}, '例: gikai_20261210_0827_〇〇.json　（空白や / : * ? " < > | は除かれます）'),
-      dest,
-      canPickDir() && h('p', {}, h('button', {onclick:async () => { try { await pickDataDir(); showDest(); } catch (e) { if (e.name !== 'AbortError') alert('このフォルダは選べません。\n' + e.message); } }}, '保存先を選び直す')),
-      canPickDir() && h('p', {class:'note'}, '「index.html のあるフォルダ」を選ぶと、その中の data フォルダに保存します（なければ作ります）。')),
+      h('p', {class:'note'}, '例: gikai_20261210_0827_〇〇.json　（空白や / : * ? " < > | は除かれます）')),
     onSave() {
       const name = cleanName(d.更新者);
       if (!name) return '更新者の名前を入力してください。';
+      updater = name;
       const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString();
-      const file = `gikai_${now.slice(0, 10).replace(/-/g, '')}_${now.slice(11, 16).replace(':', '')}_${name}.json`;
-      const done = (savedName, where) => {
-        updater = name;
-        db.meta.更新日時 = now.slice(0, 19);
-        db.meta.更新者 = name;
-        fileName = savedName; dirty = false; updateStatus();
-        if (where) alert(`${where}に保存しました。\n${savedName}`);
-      };
-      const text = () => { const keep = [db.meta.更新日時, db.meta.更新者]; db.meta.更新日時 = now.slice(0, 19); db.meta.更新者 = name; const t = JSON.stringify(db, null, 2); [db.meta.更新日時, db.meta.更新者] = keep; return t; };
-      if (!canPickDir()) { download(file, text(), 'application/json'); done(file); return; }
-      return (async () => {
-        try {
-          done(await writeToDataDir(file, text()), 'dataフォルダ');
-        } catch (e) {
-          if (e && e.name === 'AbortError') return '保存先のフォルダが選ばれませんでした。';
-          if (!confirm(`dataフォルダに保存できませんでした。\n（${e && e.message || e}）\n\nダウンロードフォルダに保存しますか？`)) return '保存していません。';
-          download(file, text(), 'application/json'); done(file);
-        }
-      })();
+      db.meta.更新日時 = now.slice(0, 19);
+      db.meta.更新者 = name;
+      fileName = `gikai_${now.slice(0, 10).replace(/-/g, '')}_${now.slice(11, 16).replace(':', '')}_${name}.json`;
+      download(fileName, JSON.stringify(db, null, 2), 'application/json');
+      dirty = false; updateStatus();
     }
   });
-}
-/** フォルダ内のJSONを読む（下の階層も3段まで）。File互換の最小限のオブジェクトにして openFiles へ渡す */
-async function collectJson(dir, path = '', depth = 0, out = []) {
-  for await (const [name, handle] of dir.entries()) {
-    if (handle.kind === 'directory') { if (depth < 3) await collectJson(handle, path + name + '/', depth + 1, out); }
-    else if (/\.json$/i.test(name)) {
-      const f = await handle.getFile();
-      out.push({name, webkitRelativePath:path + name, lastModified:f.lastModified, text:() => f.text()});
-    }
-  }
-  return out;
-}
-async function openFolder() {
-  if (!canPickDir()) { folderInput.click(); return; }
-  try {
-    const picked = await window.showDirectoryPicker({id:'gikai-data', mode:'readwrite'});
-    const dir = await readableDir(picked);
-    if (dir.name === 'data') { dataDir = dir; updateStatus(); }
-    const files = await collectJson(dir);
-    if (!files.length) { alert('JSONファイルがありません。'); return; }
-    openFiles(files);
-  } catch (e) {
-    if (e.name !== 'AbortError') alert('このフォルダは開けません。\n' + e.message);
-  }
 }
 
 const fileInput = document.getElementById('file');
 document.getElementById('btnLoad').onclick = () => fileInput.click();
 fileInput.onchange = () => { openFiles([...fileInput.files]); fileInput.value = ''; };
 const folderInput = document.getElementById('folder');
-document.getElementById('btnFolder').onclick = openFolder;
-document.getElementById('btnFolder').title = 'index.html のあるフォルダか data フォルダを選びます。次の保存先もそこになります';
+document.getElementById('btnFolder').onclick = () => folderInput.click();
 folderInput.onchange = () => { openFiles([...folderInput.files]); folderInput.value = ''; };
 document.getElementById('btnSave').onclick = saveFile;
 // 画面を移るとデータが消えるため、説明書は別のタブで開く
