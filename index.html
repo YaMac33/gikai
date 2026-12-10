@@ -88,6 +88,33 @@ pre.preview{background:#f7f8fa;border:1px solid var(--line);border-radius:6px;pa
   .paper th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .paper section.break{break-before:page}
 }
+@page gikaipage{size:A4 portrait;margin:0}
+/* 一般質問通告表（冊子）: A4縦・1頁34行。余白は頁の中で取る */
+.booklet{overflow-x:auto;font-family:"MS Gothic","ＭＳ ゴシック","MS PGothic",monospace}
+.gikai-page{position:relative;width:210mm;height:296.5mm;margin:6mm auto;padding:15mm;background:#fff;color:#000;box-shadow:0 0 4px rgba(0,0,0,.25)}
+.gikai-cover .cover-frame{position:absolute;top:5mm;left:5mm;right:5mm;bottom:5mm;border:2px solid #333}
+.gikai-cover .cover-inner{position:relative;text-align:center;padding-top:25mm}
+.gikai-cover .c-title{margin-top:20mm;font-size:16pt}
+.gikai-cover .c-sub{font-size:11pt;margin-top:4mm}
+.gikai-cover .c-big{font-size:24pt;margin-top:40mm;letter-spacing:8px}
+.gikai-cover .c-foot{font-size:14pt;margin-top:45mm}
+.gikai-toc h3{text-align:center;font-size:14pt;margin:0 0 6mm}
+.gikai-toc table{border-collapse:collapse;width:100%;font-size:11pt}
+.gikai-toc th,.gikai-toc td{border:1px solid #333;padding:4px 6px;text-align:center;position:static}
+.gikai-toc td.name{text-align:left;white-space:nowrap}
+.gikai-body{font-size:10.5pt;line-height:1.9}
+.gikai-member-head{font-weight:bold;margin:0;white-space:nowrap}
+.gikai-member-head .name-expand{display:inline-block;transform:scaleX(1.5);transform-origin:left}
+.gikai-line{text-indent:-1em;margin:0}
+.gikai-line.lv-big{padding-left:2em}
+.gikai-line.lv-small{padding-left:3em}
+.gikai-line.lv-content{padding-left:4em}
+.gikai-pagenum{position:absolute;left:15mm;right:15mm;bottom:8mm;text-align:center;font-size:10.5pt}
+@media print{
+  .booklet{overflow:visible}
+  .gikai-page{margin:0;box-shadow:none;break-after:page;page:gikaipage}
+  .gikai-page:last-child{break-after:auto}
+}
 td.multi{white-space:pre}
 table.sticky1 th:first-child,table.sticky1 td:first-child{position:sticky;left:0;border-right:1px solid var(--line)}
 table.sticky1 td:first-child{background:var(--panel)}
@@ -568,12 +595,19 @@ function openDialog({title, body, onSave, onDelete, onCopy, saveLabel = '保存'
   const dlg = h('dialog', {});
   const err = h('div', {class:'error'});
   const close = () => { dlg.close(); dlg.remove(); };
-  const save = () => {
-    const msg = onSave();
+  const finish = msg => {
     if (typeof msg === 'string') { err.textContent = msg; err.scrollIntoView({block:'nearest'}); return; }
     if (msg === false) return;
     close(); after();
   };
+  const save = () => {
+    const msg = onSave();
+    if (msg && typeof msg.then === 'function') {
+      okButton.disabled = true;
+      msg.then(finish, e => finish(String(e && e.message || e))).finally(() => { okButton.disabled = false; });
+    } else finish(msg);
+  };
+  const okButton = h('button', {class:'primary', onclick:save}, saveLabel);
   dlg.append(
     h('div', {class:'head'}, title),
     h('div', {class:'body'}, body, err),
@@ -582,7 +616,7 @@ function openDialog({title, body, onSave, onDelete, onCopy, saveLabel = '保存'
       onCopy && h('button', {onclick:() => { close(); onCopy(); }}, '複製して新規'),
       h('span', {class:'spacer'}),
       h('button', {onclick:close}, 'キャンセル'),
-      h('button', {class:'primary', onclick:save}, saveLabel)));
+      okButton));
   document.body.append(dlg);
   dlg.showModal();
 }
@@ -1276,15 +1310,75 @@ function openAppoint(sid, committeeName = '') {
 }
 
 /* ================= 帳票 ================= */
-const REPORT_TYPES = ['議事日程表','議運案件一覧','議案付託表','請願（陳情）文書表','特別委員指名表','一般質問通告一覧表','議決結果一覧','議決集計表','付託集計表','時間集計表'];
+const REPORT_TYPES = ['議事日程表','議運案件一覧','議案付託表','請願（陳情）文書表','特別委員指名表','一般質問通告表','議決結果一覧','議決集計表','付託集計表','時間集計表'];
 const WIDE_REPORTS = ['請願（陳情）文書表','議決集計表','付託集計表','時間集計表'];
-const reportState = {種類:'議決結果一覧', 深さ:'3', 向き:'portrait', 付託せず:false, 集計範囲:'定例会', 年度:''};
+const reportState = {種類:'議決結果一覧', 向き:'portrait', 付託せず:false, 集計範囲:'定例会', 年度:''};
 /** 公式様式の見出し「（令和８年〇〇市議会第４回定例会）」 */
 const formSub = s => `（${zen(eraLong(s.年))}年${db.設定.議会名}第${zen(s.回)}回${s.区分}会）`;
 const monthDay = iso => iso ? `${+iso.slice(5, 7)}月${+iso.slice(8)}日` : '';
 const byNumber = (a, b) => (numOf(a.番号) || 0) - (numOf(b.番号) || 0);
 const committeeFull = v => v.endsWith('委員会') ? v : v + (/予算|決算/.test(v) ? '特別委員会' : '常任委員会');
 const orderIn = (list, v) => { const i = list.indexOf(v); return i < 0 ? 999 : i; };
+
+/* ---- 一般質問通告表（冊子）のページ割り: 1頁34行。1人が長いときは次頁へ「議員（続き）」、短い2人は1頁に載せる ---- */
+const LINES_PER_PAGE = 34, SECOND_START = 18, BOTTOM_MAX = LINES_PER_PAGE - (SECOND_START - 1);
+function bookletHead(name, tail) {
+  const gap = n => `margin-right:${(n * 0.5).toFixed(1)}em`;
+  return h('div', {class:'gikai-member-head'}, '○　', h('span', {class:'name-expand', style:gap([...name].length)}, name), '　',
+    h('span', {class:'name-expand', style:gap([...tail].length)}, tail));
+}
+function bookletItems(q) {
+  const out = [bookletHead(q.議員名 || '', '議員')];
+  (q.大項目 || []).forEach((a, i) => {
+    out.push(h('div', {class:'gikai-line lv-big'}, `${zen(i + 1)}　${a.通告内容 || ''}`));
+    (a.小項目 || []).forEach((b, j) => {
+      out.push(h('div', {class:'gikai-line lv-small'}, `(${j + 1}) ${b.通告内容 || ''}`));
+      (b.内容 || []).forEach((c, k) => out.push(h('div', {class:'gikai-line lv-content'}, `${CIRC[k] || `(${k + 1})`}　${c.通告内容 || ''}`)));
+    });
+  });
+  return out;
+}
+/** 実際の表示で、各要素が何行分になるかを測る（本文の幅180mm、1行は「あ」の高さ） */
+function measureLines(nodes) {
+  const box = h('div', {style:'position:absolute;visibility:hidden;left:-99999px;top:0;width:180mm'});
+  const wrap = h('div', {class:'gikai-body'});
+  const probe = h('div', {class:'gikai-line lv-big'}, 'あ');
+  wrap.append(probe, ...nodes);
+  box.append(wrap);
+  document.body.append(box);
+  const unit = probe.getBoundingClientRect().height || 1;
+  const counts = nodes.map(n => Math.max(1, Math.round(n.getBoundingClientRect().height / unit)));
+  box.remove();
+  return counts;
+}
+function takeWithin(sizes, budget) {
+  let sum = 0, n = 0;
+  while (n < sizes.length && sum + sizes[n] <= budget) sum += sizes[n++];
+  return !n && sizes.length ? 1 : n;
+}
+function bookletPages(list) {
+  const data = list.map(q => { const nodes = bookletItems(q), units = measureLines(nodes); return {q, nodes, units, total:units.reduce((a, b) => a + b, 0), done:0}; });
+  const pages = [];
+  for (let i = 0; i < data.length;) {
+    const cur = data[i], cont = cur.done > 0;
+    const prefix = cont ? [bookletHead(cur.q.議員名 || '', '議員（続き）')] : [];
+    const prefixUnits = cont ? measureLines(prefix) : [];
+    const rest = cur.units.slice(cur.done);
+    const take = takeWithin(rest, LINES_PER_PAGE - prefixUnits.reduce((a, b) => a + b, 0));
+    const top = {q:cur.q, nodes:[...prefix, ...cur.nodes.slice(cur.done, cur.done + take)], count:[...prefixUnits, ...rest.slice(0, take)].reduce((a, b) => a + b, 0)};
+    cur.done += take;
+    const page = {top, bottom:null};
+    if (cur.done < cur.units.length) { pages.push(page); continue; }
+    const nxt = data[i + 1];
+    if (!cont && top.count <= SECOND_START - 2 && nxt && !nxt.done && nxt.total <= BOTTOM_MAX) {
+      page.bottom = {q:nxt.q, nodes:nxt.nodes, count:nxt.total};
+      nxt.done = nxt.units.length;
+      i += 2;
+    } else i += 1;
+    pages.push(page);
+  }
+  return pages;
+}
 
 /** 戻り値: {sections:[{heading, head, widths, rows}], warnings:[]} */
 /** 指名表の氏名: 姓と名をそれぞれ4文字分の幅にそろえる */
@@ -1503,15 +1597,52 @@ const REPORTS = {
     return {sub:'', title:`${eraG(s.年)}${eraNum(s.年)}年第${s.回}回${s.区分}会`, warnings:none ? [`付託委員会が未入力の ${none}件は数えていません。`] : [],
       sections:[{head:tallyHead('委員会'), widths:TALLY_WIDTHS, rows, cls:'tally'}]};
   },
-  一般質問通告一覧表(sid) {
+  一般質問通告表(sid) {
+    const s = sessionOf(sid);
     const list = db.一般質問.filter(q => q.定例会ID === sid).sort(VIEWS.一般質問.sortDefault);
-    const depth = Number(reportState.深さ);
-    const cut = items => items.map(a => ({通告内容:a.通告内容, 小項目:depth < 2 ? [] : a.小項目.map(b => ({通告内容:b.通告内容, 内容:depth < 3 ? [] : b.内容}))}));
-    const sections = list.length ? [{
-      heading:'', head:['順位','月日','議員名（会派）','時間（分）','通告内容'], widths:[7, 11, 17, 8, 57], outline:4,
-      rows:list.map(q => [q.発言順位 ?? '', monthDay(q.年月日), q.議員名 + (q.会派名 ? `\n（${q.会派名}）` : ''), q.通告時間分 ?? '', outlineText(cut(q.大項目), true)])
-    }] : [];
-    return {sections, warnings:[]};
+    const warnings = [];
+    if (!list.length) return {booklet:true, pages:[], sections:[], warnings:['この定例会の一般質問が登録されていません。']};
+    if (!db.設定.議会名) warnings.push('議会名が未入力です（上の「議会名」に入力してください）。');
+    if (!s.会期開始日 || !s.会期終了日) warnings.push('定例会の会期が未入力のため、表紙の会期は「●月●日」になります。');
+    for (const q of list) {
+      const who = q.議員名 || '（氏名なし）';
+      if (!q.議員名) warnings.push('議員名が空の一般質問があります。');
+      if (q.発言順位 == null) warnings.push(`${who}: 発言順位が未入力です。`);
+      if (!q.年月日) warnings.push(`${who}: 質問日が未入力です。`);
+      if (q.通告時間分 == null) warnings.push(`${who}: 通告時間が未入力です。`);
+      if (!(q.大項目 || []).length) warnings.push(`${who}: 通告内容がありません。`);
+    }
+    const city = db.設定.議会名;
+    const sessionLabel = `${eraLong(s.年)}年${city}第${s.回}回${s.区分}会`;
+    const pages = bookletPages(list);
+    const pageOf = new Map();
+    pages.forEach((p, i) => { for (const q of [p.top.q, p.bottom?.q]) if (q && !pageOf.has(q)) pageOf.set(q, i + 1); });
+    const range = s.会期開始日 || s.会期終了日 ? `${monthDay(s.会期開始日) || '●月●日'}〜${monthDay(s.会期終了日) || '●月●日'}` : '●月●日〜●月●日';
+    const cover = h('div', {class:'gikai-page gikai-cover'}, h('div', {class:'cover-frame'}),
+      h('div', {class:'cover-inner'},
+        h('div', {class:'c-title'}, sessionLabel),
+        h('div', {class:'c-sub'}, `（会期：${eraLong(s.年)}年${range}）`),
+        h('div', {class:'c-big'}, '一般質問通告表'),
+        h('div', {class:'c-foot'}, city)));
+    const tocRows = list.map(q => h('tr', {},
+      h('td', {}, q.発言順位 ?? ''),
+      h('td', {}, q.年月日 ? `${monthDay(q.年月日)}(${weekday(q.年月日)})` : ''),
+      h('td', {class:'name'}, q.議員名 + (q.会派名 ? `（${q.会派名}）` : '')),
+      h('td', {}, q.通告時間分 != null ? `${q.通告時間分}分` : ''),
+      h('td', {}, pageOf.get(q) ?? '')));
+    const tocPages = [];
+    for (let i = 0; i < tocRows.length; i += 26) tocPages.push(h('div', {class:'gikai-page gikai-toc'}, h('h3', {}, '目次'),
+      h('table', {}, h('tr', {}, h('th', {style:'width:9%'}, '発言', h('br'), '順位'), h('th', {style:'width:16%'}, '質問日'), h('th', {}, '質問者（所属会派）'),
+        h('th', {style:'width:11%'}, '質問', h('br'), '予定時間'), h('th', {style:'width:7%'}, '頁')), tocRows.slice(i, i + 26))));
+    const body = pages.map((p, i) => {
+      const used = p.top.count;
+      return h('div', {class:'gikai-page'}, h('div', {class:'gikai-body'},
+        h('div', {}, p.top.nodes),
+        p.bottom && h('div', {style:`height:${(Math.max(0, SECOND_START - 1 - used) * 1.9).toFixed(2)}em`}),
+        p.bottom && h('div', {}, p.bottom.nodes),
+        h('div', {class:'gikai-pagenum'}, `－　${i + 1}　－`)));
+    });
+    return {booklet:true, pages:[cover, ...tocPages, ...body], sections:[], warnings};
   }
 };
 
@@ -1565,10 +1696,11 @@ function renderReports() {
   };
   const session = sessionOf(sid);
   const report = session ? REPORTS[type](sid) : {sections:[], warnings:['先に「定例会」タブで定例会を登録してください。']};
-  const official = report.title != null;
+  const official = report.title != null, booklet = !!report.booklet;
   const title = official ? report.title : session ? `${nameOfSession(session)}　${type}` : type;
   const term = !official && session?.会期開始日 ? `会期　${toLong(session.会期開始日)}～${session.会期終了日 ? toLong(session.会期終了日) : ''}` : '';
-  const paper = h('div', {class:'paper' + (reportState.向き === 'landscape' ? ' wide' : '')},
+  const paper = booklet ? h('div', {class:'booklet'}, report.pages.length ? report.pages : h('p', {}, '該当するデータがありません。'))
+    : h('div', {class:'paper' + (reportState.向き === 'landscape' ? ' wide' : '')},
     report.sub && h('p', {}, report.sub),
     h('h1', {}, title), term && h('p', {class:'term'}, term),
     report.sections.map(paperSection),
@@ -1586,24 +1718,23 @@ function renderReports() {
   };
   let page = document.getElementById('page');
   if (!page) document.head.append(page = h('style', {id:'page'}));
-  page.textContent = `@page{size:A4 ${reportState.向き};margin:15mm}`;
+  page.textContent = booklet ? '@page{size:A4 portrait;margin:0}' : `@page{size:A4 ${reportState.向き};margin:15mm}`;
   const none = h('input', {type:'checkbox', onchange:() => { reportState.付託せず = none.checked; renderReports(); }});
   none.checked = reportState.付託せず;
   main.replaceChildren(
     h('div', {class:'bar noprint'},
       select('種類', REPORT_TYPES.map(t => [t, t])),
-      select('向き', [['portrait','A4縦'], ['landscape','A4横']]),
-      official && !type.endsWith('集計表') && h('label', {}, '議会名 ', h('input', {type:'text', value:db.設定.議会名, placeholder:'〇〇市議会',
+      !booklet && select('向き', [['portrait','A4縦'], ['landscape','A4横']]),
+      (official || booklet) && !type.endsWith('集計表') && h('label', {}, '議会名 ', h('input', {type:'text', value:db.設定.議会名, placeholder:'〇〇市議会',
         onchange:e => { db.設定.議会名 = e.target.value.trim(); markDirty(); renderReports(); }})),
       type === '時間集計表' && select('年度', [['', '定例会に合わせる'], ...uniq(db.会議.map(m => fiscalOf(m.開催日)).filter(Boolean)).sort((a, b) => eraAD(b) - eraAD(a)).map(y => [y, `${eraLong(y)}年度`])]),
       type === '議決集計表' && select('集計範囲', [['定例会','定例会ごと'], ['年度','年度']]),
-      type === '一般質問通告一覧表' && select('深さ', [['3','内容（①）まで'], ['2','小項目まで'], ['1','大項目のみ']]),
       type === '議案付託表' && h('label', {}, none, ' 付託しない議案も載せる'),
       type === '特別委員指名表' && h('button', {onclick:() => openAppoint(sid)}, '特別委員を一括指名'),
       h('span', {class:'spacer'}),
       h('button', {class:'primary', onclick:() => print()}, '印刷／PDF保存'),
-      h('button', {onclick:copy}, '表をコピー'),
-      h('button', {onclick:() => download(`${type}_${sid}.csv`, '﻿' + toCSV(csv()), 'text/csv')}, 'CSV出力')),
+      !booklet && h('button', {onclick:copy}, '表をコピー'),
+      !booklet && h('button', {onclick:() => download(`${type}_${sid}.csv`, '﻿' + toCSV(csv()), 'text/csv')}, 'CSV出力')),
     h('div', {class:'noprint'}, report.warnings.map(w => h('p', {class:'error'}, w))),
     paper);
 }
@@ -1909,7 +2040,7 @@ function renderMasters() {
 
 function updateStatus() {
   const el = document.getElementById('status');
-  el.textContent = (fileName || 'ファイル未読込') + (!dirty && db.meta.更新者 ? `　最終更新 ${db.meta.更新者}` : '') + (dirty ? '　● 未保存の変更あり（「JSONを保存」を押してください）' : '');
+  el.textContent = (fileName || 'ファイル未読込') + (!dirty && db.meta.更新者 ? `　最終更新 ${db.meta.更新者}` : '') + (dataDir ? '　保存先: dataフォルダ' : '') + (dirty ? '　● 未保存の変更あり（「JSONを保存」を押してください）' : '');
   el.className = dirty ? 'dirty' : '';
 }
 function markDirty() { dirty = true; updateStatus(); }
@@ -2180,32 +2311,117 @@ async function openFiles(files) {
 }
 let updater = '';
 const cleanName = v => String(v || '').replace(/[\\/:*?"<>|\s\x00-\x1f]/g, '').slice(0, 20);
+
+/* ---- 保存先（dataフォルダ）----
+   ブラウザは index.html の場所を知らないため、最初に一度フォルダを選ぶ。
+   「index.html のあるフォルダ」を選ぶと、その中の data（なければ作る）を使う。「data」を直接選んでもよい。
+   使えない環境（Firefox等）や失敗したときは、従来どおりダウンロードで保存する。 */
+let dataDir = null;
+const canPickDir = () => typeof window.showDirectoryPicker === 'function';
+async function pickDataDir() {
+  const picked = await window.showDirectoryPicker({id:'gikai-data', mode:'readwrite'});
+  dataDir = picked.name === 'data' ? picked : await picked.getDirectoryHandle('data', {create:true});
+  updateStatus();
+  return dataDir;
+}
+async function readableDir(picked) {
+  if (picked.name === 'data') return picked;
+  try { return await picked.getDirectoryHandle('data'); } catch { return picked; }
+}
+async function ensureWritable(dir) {
+  const opt = {mode:'readwrite'};
+  if (dir.queryPermission && await dir.queryPermission(opt) === 'granted') return;
+  if (dir.requestPermission && await dir.requestPermission(opt) === 'granted') return;
+  throw new Error('フォルダへの書き込みが許可されませんでした。');
+}
+async function uniqueName(dir, name) {
+  const base = name.replace(/\.json$/i, '');
+  for (let i = 0; i < 100; i++) {
+    const n = i ? `${base} (${i}).json` : name;
+    try { await dir.getFileHandle(n); } catch (e) { if (e && e.name === 'NotFoundError') return n; throw e; }
+  }
+  throw new Error('同じ名前のファイルが多すぎます。');
+}
+async function writeToDataDir(name, text) {
+  if (!dataDir) await pickDataDir();
+  await ensureWritable(dataDir);
+  const n = await uniqueName(dataDir, name);
+  const w = await (await dataDir.getFileHandle(n, {create:true})).createWritable();
+  await w.write(text);
+  await w.close();
+  return n;
+}
 function saveFile() {
   const d = {更新者:updater || db.meta.更新者 || ''};
+  const dest = h('p', {class:'note'});
+  const showDest = () => { dest.textContent = !canPickDir() ? '保存先: ダウンロードフォルダ（このブラウザはフォルダへの直接保存に対応していません）'
+    : dataDir ? '保存先: dataフォルダ（選択済み）' : '保存先: dataフォルダ（保存を押すと、場所を選ぶ画面が出ます）'; };
+  showDest();
   openDialog({
     title:'JSONを保存', saveLabel:'保存', after:() => {},
     body:h('div', {},
       buildFields([{key:'更新者', label:'更新者の名前（ファイル名にも入ります）', wide:true}], d),
-      h('p', {class:'note'}, '例: gikai_20261210_0827_〇〇.json　（空白や / : * ? " < > | は除かれます）')),
+      h('p', {class:'note'}, '例: gikai_20261210_0827_〇〇.json　（空白や / : * ? " < > | は除かれます）'),
+      dest,
+      canPickDir() && h('p', {}, h('button', {onclick:async () => { try { await pickDataDir(); showDest(); } catch (e) { if (e.name !== 'AbortError') alert('このフォルダは選べません。\n' + e.message); } }}, '保存先を選び直す')),
+      canPickDir() && h('p', {class:'note'}, '「index.html のあるフォルダ」を選ぶと、その中の data フォルダに保存します（なければ作ります）。')),
     onSave() {
       const name = cleanName(d.更新者);
       if (!name) return '更新者の名前を入力してください。';
-      updater = name;
       const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString();
-      db.meta.更新日時 = now.slice(0, 19);
-      db.meta.更新者 = name;
-      fileName = `gikai_${now.slice(0, 10).replace(/-/g, '')}_${now.slice(11, 16).replace(':', '')}_${name}.json`;
-      download(fileName, JSON.stringify(db, null, 2), 'application/json');
-      dirty = false; updateStatus();
+      const file = `gikai_${now.slice(0, 10).replace(/-/g, '')}_${now.slice(11, 16).replace(':', '')}_${name}.json`;
+      const done = (savedName, where) => {
+        updater = name;
+        db.meta.更新日時 = now.slice(0, 19);
+        db.meta.更新者 = name;
+        fileName = savedName; dirty = false; updateStatus();
+        if (where) alert(`${where}に保存しました。\n${savedName}`);
+      };
+      const text = () => { const keep = [db.meta.更新日時, db.meta.更新者]; db.meta.更新日時 = now.slice(0, 19); db.meta.更新者 = name; const t = JSON.stringify(db, null, 2); [db.meta.更新日時, db.meta.更新者] = keep; return t; };
+      if (!canPickDir()) { download(file, text(), 'application/json'); done(file); return; }
+      return (async () => {
+        try {
+          done(await writeToDataDir(file, text()), 'dataフォルダ');
+        } catch (e) {
+          if (e && e.name === 'AbortError') return '保存先のフォルダが選ばれませんでした。';
+          if (!confirm(`dataフォルダに保存できませんでした。\n（${e && e.message || e}）\n\nダウンロードフォルダに保存しますか？`)) return '保存していません。';
+          download(file, text(), 'application/json'); done(file);
+        }
+      })();
     }
   });
+}
+/** フォルダ内のJSONを読む（下の階層も3段まで）。File互換の最小限のオブジェクトにして openFiles へ渡す */
+async function collectJson(dir, path = '', depth = 0, out = []) {
+  for await (const [name, handle] of dir.entries()) {
+    if (handle.kind === 'directory') { if (depth < 3) await collectJson(handle, path + name + '/', depth + 1, out); }
+    else if (/\.json$/i.test(name)) {
+      const f = await handle.getFile();
+      out.push({name, webkitRelativePath:path + name, lastModified:f.lastModified, text:() => f.text()});
+    }
+  }
+  return out;
+}
+async function openFolder() {
+  if (!canPickDir()) { folderInput.click(); return; }
+  try {
+    const picked = await window.showDirectoryPicker({id:'gikai-data', mode:'readwrite'});
+    const dir = await readableDir(picked);
+    if (dir.name === 'data') { dataDir = dir; updateStatus(); }
+    const files = await collectJson(dir);
+    if (!files.length) { alert('JSONファイルがありません。'); return; }
+    openFiles(files);
+  } catch (e) {
+    if (e.name !== 'AbortError') alert('このフォルダは開けません。\n' + e.message);
+  }
 }
 
 const fileInput = document.getElementById('file');
 document.getElementById('btnLoad').onclick = () => fileInput.click();
 fileInput.onchange = () => { openFiles([...fileInput.files]); fileInput.value = ''; };
 const folderInput = document.getElementById('folder');
-document.getElementById('btnFolder').onclick = () => folderInput.click();
+document.getElementById('btnFolder').onclick = openFolder;
+document.getElementById('btnFolder').title = 'index.html のあるフォルダか data フォルダを選びます。次の保存先もそこになります';
 folderInput.onchange = () => { openFiles([...folderInput.files]); folderInput.value = ''; };
 document.getElementById('btnSave').onclick = saveFile;
 // 画面を移るとデータが消えるため、説明書は別のタブで開く
