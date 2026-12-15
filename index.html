@@ -2687,7 +2687,7 @@ function overlay(old, neu) {
   return differs;
 }
 const recordLabel = (key, r) => `${key} ${key === '定例会' ? r.id : key === '日程' ? `${r.日付} ${r.日程}` : key === '議案' ? r.番号 || r.件名 : key === '会議' ? `${r.開催日} ${r.名称}` : r.議員名}`;
-function mergeInto(target, source, hasMasters, stats) {
+function mergeInto(target, source, raw, stats) {   // raw = 読み込んだファイルに実際に書かれていた 設定・選択肢（未記入の項目で今のデータを上書きしない）
   for (const key of DATA_KEYS) {
     const index = new Map(target[key].map(r => [MERGE_KEYS[key](r), r]));   // 同じファイル内の行どうしはまとめない
     const ids = new Set(target[key].map(r => r.id));
@@ -2705,9 +2705,9 @@ function mergeInto(target, source, hasMasters, stats) {
       }
     }
   }
-  for (const [k, v] of Object.entries(source.設定 || {})) if (v) target.設定[k] = v;
-  if (!hasMasters) return;
-  for (const [k, v] of Object.entries(source.選択肢)) {
+  for (const [k, v] of Object.entries(raw.設定 || {})) if (v) target.設定[k] = v;
+  if (!raw.選択肢) return;
+  for (const [k, v] of Object.entries(raw.選択肢)) {
     if (Array.isArray(v)) { if (v.length) target.選択肢[k] = clone(v); }
     else Object.assign(target.選択肢[k] ||= {}, clone(v));
   }
@@ -2725,7 +2725,7 @@ function applyFiles(entries, append) {
   if (!append && list.length === 1) target = clone(list[0].data);
   else {
     target = append ? clone(db) : emptyDb();
-    for (const e of list) mergeInto(target, e.data, e.hasMasters, stats);
+    for (const e of list) mergeInto(target, e.data, e.raw, stats);
   }
   fillSessions(target);
   syncTerms(target);
@@ -2746,6 +2746,7 @@ function openLoadDialog(entries, skipped) {
   const picks = [...entries].sort((a, b) => b.stamp.localeCompare(a.stamp)).map(e => ({e, on:!SNAPSHOT.test(e.name) || e === latest}));
   const older = picks.filter(p => !p.on).length;
   const append = h('input', {type:'checkbox'});
+  append.checked = hasData() && entries.every(e => !DATA_KEYS.some(k => e.data[k].length));   // 選択肢だけのファイル（singikai.json など）は、今のデータに追加
   const rows = picks.map(p => {
     const check = h('input', {type:'checkbox', onchange:() => { p.on = check.checked; }});
     check.checked = p.on;
@@ -2775,8 +2776,8 @@ async function openFiles(files) {
     const path = f.webkitRelativePath || f.name;
     try {
       const text = await f.text();
-      const data = loadData(text);
-      entries.push({name:f.name, path, data, hasMasters:!!JSON.parse(text.replace(/^﻿/, '')).選択肢, stamp:data.meta.更新日時 || localStamp(f.lastModified)});
+      const data = loadData(text), parsed = JSON.parse(text.replace(/^﻿/, ''));
+      entries.push({name:f.name, path, data, raw:{設定:parsed.設定, 選択肢:parsed.選択肢}, stamp:data.meta.更新日時 || localStamp(f.lastModified)});
     } catch (e) { skipped.push(`${path}: ${e.message}`); }
   }
   if (!entries.length) { alert('読み込めませんでした。\n' + skipped.slice(0, 10).join('\n')); return; }
