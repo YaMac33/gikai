@@ -689,8 +689,15 @@ const fullName = m => String(m.議員名 || '').replace(/\s+/g, '　');
 const rankOf = r => r === '委員長' ? 0 : r === '副委員長' ? 1 : r === '委員外' ? 3 : 2;
 const markOf = r => r === '委員長' ? '◎' : r === '副委員長' ? '○' : '';
 /** 委員会・審議会等の所属者（五十音順。ranked なら 委員長→副委員長→委員→委員外） */
+/** 議員タブの「審議会委員１～３・審議会委員」（文字入力）に書かれた審議会名。選択肢の審議会等と一致（空白違い・名称の一部だけでも、候補が1つなら一致）すればその名称、なければ書かれたまま */
+const legacyBodies = m => ['審議会委員1', '審議会委員2', '審議会委員3', '審議会委員'].map(k => String(m[k] || '').trim()).filter(Boolean);
+const legacyBody = v => {
+  const names = uniq([...db.選択肢.審議会等, ...db.選択肢.割り振り表の審議会等]), n = normName(v);
+  return names.find(x => normName(x) === n) || (names.filter(x => normName(x).includes(n) || n.includes(normName(x))).length === 1 ? names.find(x => normName(x).includes(n) || n.includes(normName(x))) : v);
+};
 const bodyMembers = (key, name, ranked = true) => {
-  const list = seated().filter(m => (m[key] || []).some(c => c.名称 === name)).map(m => ({m, role:m[key].find(c => c.名称 === name).役職 || ''}));
+  const own = m => (m[key] || []).find(c => c.名称 === name);
+  const list = seated().map(m => own(m) ? {m, role:own(m).役職 || ''} : key === '審議会等' && legacyBodies(m).some(v => legacyBody(v) === name) ? {m, role:''} : null).filter(Boolean);
   return ranked ? list.sort((a, b) => rankOf(a.role) - rankOf(b.role)) : list;
 };
 const quota = name => { const n = Number(db.選択肢.定数?.[name]); return n > 0 ? n : 0; };
@@ -1160,10 +1167,10 @@ function editMember(src) {
       {key:'FAX', label:'FAX', type:'tel'},
       {key:'携帯電話番号', label:'携帯電話番号', type:'tel'},
       {key:'職業', label:'職業（当選時）'},
-      {key:'審議会委員1', label:'審議会委員１'},
-      {key:'審議会委員2', label:'審議会委員２'},
-      {key:'審議会委員3', label:'審議会委員３'},
-      {key:'審議会委員', label:'審議会委員'}
+      {key:'審議会委員1', label:'審議会委員１（審議会名）'},
+      {key:'審議会委員2', label:'審議会委員２（審議会名）'},
+      {key:'審議会委員3', label:'審議会委員３（審議会名）'},
+      {key:'審議会委員', label:'審議会委員（審議会名）'}
     ], d, showAge),
     age,
     listEditor(d.常任委員会 ||= [], committee('常任委員会', '常任委員会', false)),
@@ -1762,14 +1769,16 @@ const REPORTS = {
     const factions = factionOrder(), totalF = db.議員.filter(m => m.会派).length;
     factions.forEach((f, k) => { const ms = factionMembers(f);
       ms.forEach((m, i) => left.push([...(k || i ? [] : [{v:'会派', rs:totalF}]), ...(i ? [] : [{v:f, rs:ms.length}, {v:zen(ms.length), rs:ms.length}]), m.会派代表 ? '◎' : '', fullName(m)])); });
-    for (const name of db.選択肢.審議会等) { const ms = bodyMembers('審議会等', name), n = Math.max(1, ms.length, quota(name));
+    const known = uniq([...db.選択肢.審議会等, ...db.選択肢.割り振り表の審議会等]);
+    const unknown = uniq(db.議員.flatMap(legacyBodies).map(legacyBody).filter(n => !known.includes(n)));
+    for (const name of [...db.選択肢.審議会等, ...unknown]) { const ms = bodyMembers('審議会等', name), n = Math.max(1, ms.length, quota(name));
       for (let i = 0; i < n; i++) right.push([...(i ? [] : [{v:name, rs:n}, {v:quota(name) ? zen(quota(name)) : '', rs:n}]), ms[i] ? markOf(ms[i].role) : '', ms[i] ? fullName(ms[i].m) : '']); }
     const notes = ['備考　◎印　委員長、団長又は会派代表者', '　　　○印　副委員長又は副団長', '議長及び副議長／常任委員会委員(長)／議会運営委員会委員(長)',
       ...(set.就任年月日 ? [`就任年月日　${zen(toLong(set.就任年月日))}`] : []),
       ...(set.市長任期開始 || set.議員任期開始 ? ['任期', ...(set.市長任期開始 ? [`　市長…${zen(toLong(set.市長任期開始))}～${set.市長任期終了 ? zen(toLong(set.市長任期終了)) : ''}`] : []), ...(set.議員任期開始 ? [`　議員…${zen(toLong(set.議員任期開始))}～${set.議員任期終了 ? zen(toLong(set.議員任期終了)) : ''}`] : [])] : [])];
     right.push([{v:'', cs:4, cls:'gap'}], ...notes.map(t => [{v:t, cs:4, cls:'gap al'}]));
     const rows = Array.from({length:Math.max(left.length, right.length)}, (_, i) => [...(left[i] || [{v:'', cs:5, cls:'gap'}]), ...(right[i] || [{v:'', cs:4, cls:'gap'}])]);
-    return {sub:'', title:'', warnings:db.議員.length ? [] : ['議員が登録されていません。'], sections:[{pre:[{text:zen(toLong(date)), cls:'r'}], title:'各種審議会構成', head:[[{v:'名称', cs:2}, '議員\n定数', {v:'議員氏名', cs:2}, '名称', '議員\n定数', {v:'議員氏名', cs:2}]], widths:[10, 13, 5, 4, 16, 26, 5, 4, 17], align:'ccccllccl', cls:'kousei', rows}]};
+    return {sub:'', title:'', warnings:[...(db.議員.length ? [] : ['議員が登録されていません。']), ...unknown.map(n => `議員の「審議会委員」欄にある「${n}」は選択肢の審議会等にないため、末尾に加えて表示しています（選択肢の「審議会等」に登録すると順番を決められます）。`)], sections:[{pre:[{text:zen(toLong(date)), cls:'r'}], title:'各種審議会構成', head:[[{v:'名称', cs:2}, '議員\n定数', {v:'議員氏名', cs:2}, '名称', '議員\n定数', {v:'議員氏名', cs:2}]], widths:[10, 13, 5, 4, 16, 26, 5, 4, 17], align:'ccccllccl', cls:'kousei', rows}]};
   },
   議席表(sid) {
     const set = db.設定, date = today();
